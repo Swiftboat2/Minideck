@@ -25,19 +25,42 @@ void loop() {
 #else
 
 #include "config.h"
+#include "device_backend.h"
+#include "devlog.h"
 #include "engine.h"
+#include "protocol.h"
+#include "storage.h"
 #include "usb_hid.h"
 
+static constexpr uint32_t kSaveProfileDelayMs = 2000;
+
 static UsbHid usb;
-static DeckConfig config = defaultConfig();
-static ActionEngine engine(usb, nullptr);
+static DeckConfig config;
+static uint32_t profileDirtyAt = 0;
+static bool profileDirty = false;
+
+static void onUi(const UiEvent& e) {
+  if (e.kind == UiEvent::ProfileChanged) {
+    profileDirty = true;
+    profileDirtyAt = millis();
+  }
+}
+
+static ActionEngine engine(usb, onUi);
+static DeviceBackend backend(usb, config, engine, nullptr);
+static ProtocolHandler protocol(backend);
 
 void setup() {
   Serial.begin(115200);
   usb.begin();
+  storageBegin();
+  config = loadConfigOrDefault();
   inputBegin();
   inputSetStepsPerDetent(config.stepsPerDetent);
   engine.setConfig(&config);
+  engine.setActiveProfile(loadActiveProfile());
+  profileDirty = false;
+  logf("Minideck %s listo: %u perfiles", MINIDECK_FW_VERSION, unsigned(config.profiles.size()));
 }
 
 void loop() {
@@ -54,6 +77,14 @@ void loop() {
     if (ev.detents) engine.encoderTurn(ev.detents, now);
     if (ev.encSwChanged) engine.encoderButton(ev.encSwDown, now);
     engine.tick(now);
+  }
+
+  uint8_t frame[kFrameSize];
+  while (usb.vendorRead(frame)) protocol.onFrame(frame);
+
+  if (profileDirty && now - profileDirtyAt >= kSaveProfileDelayMs) {
+    profileDirty = false;
+    saveActiveProfile(engine.activeProfile());
   }
 }
 
