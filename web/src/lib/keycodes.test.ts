@@ -17,3 +17,18 @@ describe("keycodes", () => {
     expect(describeAction({ type: "none" })).toBe("Sin acción");
   });
 });
+
+describe("hidFromKeyboardCode", () => {
+  it("traduce códigos físicos del navegador a HID", async () => {
+    const { hidFromKeyboardCode, modFromKeyboardCode } = await import("./keycodes");
+    expect(hidFromKeyboardCode("KeyC")).toBe(0x06);
+    expect(hidFromKeyboardCode("Digit0")).toBe(0x27);
+    expect(hidFromKeyboardCode("F13")).toBe(0x68);
+    expect(hidFromKeyboardCode("Semicolon")).toBe(0x33);
+    expect(hidFromKeyboardCode("ArrowUp")).toBe(0x52);
+    expect(hidFromKeyboardCode("ControlLeft")).toBeNull();
+    expect(modFromKeyboardCode("ControlLeft")).toBe(0x01);
+    expect(modFromKeyboardCode("AltRight")).toBe(0x40);
+    expect(modFromKeyboardCode("KeyA")).toBe(0);
+  });
+});

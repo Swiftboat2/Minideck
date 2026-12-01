@@ -1,1 +1,4 @@
-document.querySelector<HTMLDivElement>("#app")!.textContent = "Minideck";
+import "./style.css";
+import { start } from "./ui/app";
+
+start();
