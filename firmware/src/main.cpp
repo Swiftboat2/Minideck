@@ -85,6 +85,8 @@ void setup() {
   profileDirty = false;
   uiBegin(&engine, &metrics);
   uiSetConfig(&config);
+  enableLoopWDT();  // si loop() se cuelga más de ~5 s, el ESP32 se reinicia
+  logf("%s", logDump().substr(0, logDump().find('\n')).c_str());  // motivo del último reinicio
   logf("Minideck %s listo: %u perfiles", MINIDECK_FW_VERSION, unsigned(config.profiles.size()));
 }
 
