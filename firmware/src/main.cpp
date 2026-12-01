@@ -28,6 +28,7 @@ void loop() {
 #include "device_backend.h"
 #include "devlog.h"
 #include "engine.h"
+#include "metrics.h"
 #include "protocol.h"
 #include "storage.h"
 #include "usb_hid.h"
@@ -38,6 +39,26 @@ static UsbHid usb;
 static DeckConfig config;
 static uint32_t profileDirtyAt = 0;
 static bool profileDirty = false;
+static Metrics metrics;
+
+// Lee líneas del CDC (agente de métricas). Descarta líneas de más de 255 bytes.
+static void pollMetrics(uint32_t now) {
+  static char line[256];
+  static size_t len = 0;
+  static bool overflow = false;
+  while (Serial.available()) {
+    const int c = Serial.read();
+    if (c < 0) break;
+    if (c == '\n') {
+      if (!overflow && len > 0) parseMetricsLine(line, len, metrics, now);
+      len = 0;
+      overflow = false;
+    } else if (c != '\r') {
+      if (len < sizeof(line)) line[len++] = char(c);
+      else overflow = true;
+    }
+  }
+}
 
 static void onUi(const UiEvent& e) {
   if (e.kind == UiEvent::ProfileChanged) {
@@ -78,6 +99,8 @@ void loop() {
     if (ev.encSwChanged) engine.encoderButton(ev.encSwDown, now);
     engine.tick(now);
   }
+
+  pollMetrics(now);
 
   uint8_t frame[kFrameSize];
   while (usb.vendorRead(frame)) protocol.onFrame(frame);
