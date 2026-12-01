@@ -31,6 +31,7 @@ void loop() {
 #include "metrics.h"
 #include "protocol.h"
 #include "storage.h"
+#include "ui.h"
 #include "usb_hid.h"
 
 static constexpr uint32_t kSaveProfileDelayMs = 2000;
@@ -61,6 +62,7 @@ static void pollMetrics(uint32_t now) {
 }
 
 static void onUi(const UiEvent& e) {
+  uiOnEvent(e, millis());
   if (e.kind == UiEvent::ProfileChanged) {
     profileDirty = true;
     profileDirtyAt = millis();
@@ -68,7 +70,7 @@ static void onUi(const UiEvent& e) {
 }
 
 static ActionEngine engine(usb, onUi);
-static DeviceBackend backend(usb, config, engine, nullptr);
+static DeviceBackend backend(usb, config, engine, [] { uiSetConfig(&config); });
 static ProtocolHandler protocol(backend);
 
 void setup() {
@@ -81,6 +83,8 @@ void setup() {
   engine.setConfig(&config);
   engine.setActiveProfile(loadActiveProfile());
   profileDirty = false;
+  uiBegin(&engine, &metrics);
+  uiSetConfig(&config);
   logf("Minideck %s listo: %u perfiles", MINIDECK_FW_VERSION, unsigned(config.profiles.size()));
 }
 
@@ -97,6 +101,7 @@ void loop() {
     }
     if (ev.detents) engine.encoderTurn(ev.detents, now);
     if (ev.encSwChanged) engine.encoderButton(ev.encSwDown, now);
+    if (ev.changed || ev.detents || ev.encSwChanged) uiWake(now);
     engine.tick(now);
   }
 
@@ -104,6 +109,8 @@ void loop() {
 
   uint8_t frame[kFrameSize];
   while (usb.vendorRead(frame)) protocol.onFrame(frame);
+
+  uiTick(now);
 
   if (profileDirty && now - profileDirtyAt >= kSaveProfileDelayMs) {
     profileDirty = false;
