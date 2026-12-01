@@ -51,3 +51,33 @@ describe("parseImported", () => {
     expect(() => parseImported(JSON.stringify(c))).toThrow(/versi/i);
   });
 });
+
+describe("remapProfileRefs", () => {
+  it("al mover perfiles los goto siguen apuntando al mismo perfil", async () => {
+    const { remapProfileRefs } = await import("./config");
+    const c = defaultConfig();
+    c.profiles[2].keys[0].action = { type: "profile", op: "goto", index: 0 };
+    c.profiles[0].encoder.press = { type: "sequence", steps: [{ delay: 5 }] };
+    // intercambia 0 y 1
+    remapProfileRefs(c, (i) => (i === 0 ? 1 : i === 1 ? 0 : i));
+    expect(c.profiles[2].keys[0].action).toEqual({ type: "profile", op: "goto", index: 1 });
+  });
+  it("al borrar el perfil destino el goto pasa a 'sin acción'", async () => {
+    const { remapProfileRefs } = await import("./config");
+    const c = defaultConfig();
+    c.profiles[0].keys[0].action = { type: "profile", op: "goto", index: 2 };
+    c.profiles[0].encoder.cw = { type: "profile", op: "goto", index: 1 };
+    remapProfileRefs(c, (i) => (i === 1 ? null : i > 1 ? i - 1 : i));
+    expect(c.profiles[0].keys[0].action).toEqual({ type: "profile", op: "goto", index: 1 });
+    expect(c.profiles[0].encoder.cw).toEqual({ type: "none" });
+  });
+});
+
+describe("validateConfig no explota con basura", () => {
+  it("un paso con keys null da error legible", () => {
+    const c = defaultConfig() as unknown as { profiles: { keys: { action: unknown }[] }[] };
+    c.profiles[0].keys[0].action = { type: "sequence", steps: [{ keys: null }] };
+    expect(() => validateConfig(c)).not.toThrow();
+    expect(validateConfig(c).length).toBeGreaterThan(0);
+  });
+});

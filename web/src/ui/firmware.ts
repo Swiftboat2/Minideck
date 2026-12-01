@@ -38,7 +38,7 @@ async function flash(port: SerialPort, parts: { data: Uint8Array; address: numbe
       reportProgress: (i, written) => progress(Math.min(1, (starts[i] + written) / total)),
     });
     progress(1);
-    await loader.after("hard_reset", true);
+    await loader.after("hard_reset");
   } finally {
     await transport.disconnect().catch(() => {});
   }
@@ -78,10 +78,13 @@ export function firmwarePanel(opts: { connected: () => boolean; firmware: () => 
         if (!r.ok) throw new Error(`No se pudo descargar ${p.path}`);
         return { data: new Uint8Array(await r.arrayBuffer()), address: p.offset };
       }));
+      for (const p of parts) {
+        if (p.address + p.data.length > LITTLEFS_OFFSET) throw new Error("El firmware publicado escribiría sobre la configuración. Se canceló.");
+      }
       bar.hidden = false;
       status.textContent = "Escribiendo… no desenchufes el deck.";
       await flash(port, parts, log, (f) => { bar.value = f; });
-      status.textContent = "¡Firmware actualizado! El deck se reinicia solo. Volvé a conectarlo arriba.";
+      status.textContent = "¡Firmware actualizado! Si el deck no arranca solo en unos segundos, desenchufalo y volvé a enchufarlo. Después conectalo arriba.";
     } catch (e) {
       status.textContent = `Error: ${(e as Error).message}`;
     }

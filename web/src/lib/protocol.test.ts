@@ -11,6 +11,7 @@ class FakeDevice implements Transport {
   received = new Uint8Array(0);
   commitStatus = Status.OK;
   silent = false;
+  slowCommitMs = 0;
   staleFirst = false;
   private cb: (f: Uint8Array) => void = () => {};
 
@@ -50,7 +51,9 @@ class FakeDevice implements Transport {
       case Cmd.COMMIT: {
         const crc = pl[0] | (pl[1] << 8) | (pl[2] << 16) | (pl[3] << 24);
         const ok = (crc >>> 0) === crc32(this.received);
-        this.reply(cmd, seq, ok ? this.commitStatus : Status.ERR_CRC);
+        const st = ok ? this.commitStatus : Status.ERR_CRC;
+        if (this.slowCommitMs) setTimeout(() => this.reply(cmd, seq, st), this.slowCommitMs);
+        else this.reply(cmd, seq, st);
         break;
       }
       default: this.reply(cmd, seq, Status.OK);
@@ -120,6 +123,11 @@ describe("Client", () => {
   it("ignora respuestas con otro seq", async () => {
     const d = new FakeDevice(); d.staleFirst = true;
     expect((await new Client(d).hello()).firmware).toBe("0.1.0");
+  });
+
+  it("COMMIT tiene más tiempo que el resto (escribe en flash)", async () => {
+    const d = new FakeDevice(); d.slowCommitMs = 150;
+    await new Client(d, 50).putConfig("{}");
   });
 
   it("sin respuesta rechaza por timeout", async () => {

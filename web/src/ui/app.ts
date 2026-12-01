@@ -1,6 +1,6 @@
 import { connect, hidSupported, onDisconnect, reconnect, type Connection } from "../hid";
 import { BUILTIN, builtinIcon, iconFromFile, iconNameFromFile, type IconData } from "../icon-set";
-import { defaultConfig, emptyProfile, MAX_PROFILES, parseImported, validateConfig, type Action, type DeckConfig } from "../lib/config";
+import { defaultConfig, emptyProfile, MAX_PROFILES, parseImported, remapProfileRefs, validateConfig, type Action, type DeckConfig } from "../lib/config";
 import { describeAction } from "../lib/keycodes";
 import { actionEditor } from "./action-editor";
 import { h, replace, toast } from "./dom";
@@ -11,17 +11,31 @@ type Selection = { kind: "key"; i: number } | { kind: "enc"; k: EncKey };
 
 const ENC_LABEL: Record<EncKey, string> = { cw: "Girar →", ccw: "Girar ←", press: "Clic", long_press: "Mantener" };
 const STORAGE_KEY = "minideck.borrador";
+const DIRTY_KEY = "minideck.borrador.sin-guardar";
 
 const state = {
   cfg: loadDraft() ?? defaultConfig(),
   profile: 0,
   sel: { kind: "key", i: 0 } as Selection,
   conn: null as Connection | null,
-  dirty: false,
+  dirty: safeGet(DIRTY_KEY) === "1",
   busy: false,
   custom: new Map<string, IconData>(),   // iconos subidos por el usuario en esta sesión
   deviceIcons: new Set<string>(),         // iconos que ya están guardados en el deck
 };
+
+function safeGet(k: string): string | null {
+  try { return localStorage.getItem(k); } catch { return null; }
+}
+
+/** Guarda el borrador local. `dirty` = tiene cambios que todavía no están en el deck. */
+function saveDraft(dirty: boolean) {
+  state.dirty = dirty;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.cfg));
+    localStorage.setItem(DIRTY_KEY, dirty ? "1" : "0");
+  } catch { /* almacenamiento lleno o bloqueado: el borrador vive solo en memoria */ }
+}
 
 function loadDraft(): DeckConfig | null {
   try {
@@ -31,8 +45,7 @@ function loadDraft(): DeckConfig | null {
 }
 
 function changed(rerender = true) {
-  state.dirty = true;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.cfg));
+  saveDraft(true);
   if (rerender) render(); else renderDeck();
 }
 
@@ -75,14 +88,17 @@ function setConn(c: Connection | null) {
 async function pullFromDevice() {
   const c = state.conn;
   if (!c) return;
-  if (state.dirty && !confirm("Tenés cambios sin guardar. ¿Reemplazarlos con la configuración del deck?")) return;
   try {
     state.busy = true; render();
-    state.cfg = parseImported(await c.client.getConfig());
+    // Los iconos del deck se leen siempre: hacen falta para guardar aunque se conserve el borrador.
     state.deviceIcons = new Set(await c.client.listIcons());
+    if (state.dirty && !confirm("Tenés cambios sin guardar en esta página. ¿Descartarlos y cargar la configuración del deck?\n\n(Cancelar = conservar tus cambios; después podés guardarlos en el deck.)")) {
+      toast(`Conectado · firmware ${c.firmware}. Se conservan tus cambios sin guardar.`, "info");
+      return;
+    }
+    state.cfg = parseImported(await c.client.getConfig());
     state.profile = 0;
-    state.dirty = false;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.cfg));
+    saveDraft(false);
     toast(`Conectado · firmware ${c.firmware}`, "ok");
   } catch (e) {
     toast(`No se pudo leer la configuración: ${(e as Error).message}`, "error");
@@ -113,7 +129,7 @@ async function saveToDevice() {
       done++;
     }
     await c.client.putConfig(JSON.stringify(state.cfg), (f) => { if (progress) progress.value = (done + f) / (missing.length + 1); });
-    state.dirty = false;
+    saveDraft(false);
     toast("Guardado en el Minideck.", "ok");
   } catch (e) {
     toast(`No se pudo guardar: ${(e as Error).message}`, "error");
@@ -144,6 +160,7 @@ function profilesPanel(): HTMLElement {
     const j = i + d;
     if (j < 0 || j >= ps.length) return;
     [ps[i], ps[j]] = [ps[j], ps[i]];
+    remapProfileRefs(state.cfg, (x) => (x === i ? j : x === j ? i : x));
     state.profile = j;
     changed();
   };
@@ -161,7 +178,10 @@ function profilesPanel(): HTMLElement {
       } }, "+ Agregar"),
       h("button", { class: "secondary danger", disabled: ps.length <= 1, onclick: () => {
         if (!confirm(`¿Borrar el perfil "${profile().name}"?`)) return;
-        ps.splice(state.profile, 1); state.profile = Math.max(0, state.profile - 1); changed();
+        const del = state.profile;
+        ps.splice(del, 1);
+        remapProfileRefs(state.cfg, (x) => (x === del ? null : x > del ? x - 1 : x));
+        state.profile = Math.max(0, state.profile - 1); changed();
       } }, "Borrar")),
     h("label", { for: "pname" }, "Nombre del perfil"),
     h("input", { id: "pname", type: "text", maxlength: 24, value: profile().name,

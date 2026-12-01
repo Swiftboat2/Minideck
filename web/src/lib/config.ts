@@ -37,7 +37,8 @@ export const CC = { PLAY: 0xcd, NEXT: 0xb5, PREV: 0xb6, STOP: 0xb7, MUTE: 0xe2, 
 const isInt = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 const isStr = (v: unknown, max: number) => typeof v === "string" && [...new TextEncoder().encode(v)].length <= max;
 
-function checkCodes(o: { mods?: unknown; codes?: unknown }, where: string, errs: string[]) {
+function checkCodes(o: { mods?: unknown; codes?: unknown } | null, where: string, errs: string[]) {
+  if (!o || typeof o !== "object") { errs.push(`${where}: atajo inválido`); return; }
   if (o.mods !== undefined && !isInt(o.mods, 0, 255)) errs.push(`${where}: modificadores inválidos`);
   if (!Array.isArray(o.codes)) { errs.push(`${where}: faltan teclas`); return; }
   if (o.codes.length > 6) errs.push(`${where}: más de 6 teclas a la vez`);
@@ -103,6 +104,22 @@ export function validateConfig(c: unknown): string[] {
     (["cw", "ccw", "press", "long_press"] as const).forEach((k) => checkAction(e[k], `${pw}, encoder (${k})`, ps.length, errs));
   });
   return errs;
+}
+
+/**
+ * Reasigna las acciones "ir al perfil N" después de mover o borrar perfiles.
+ * `map(viejo)` devuelve el índice nuevo, o null si el perfil se borró (la acción pasa a "sin acción").
+ */
+export function remapProfileRefs(c: DeckConfig, map: (oldIndex: number) => number | null) {
+  const fix = (a: Action): Action => {
+    if (a.type !== "profile" || a.op !== "goto") return a;
+    const n = map(a.index);
+    return n === null ? { type: "none" } : { ...a, index: n };
+  };
+  for (const p of c.profiles) {
+    for (const k of p.keys) k.action = fix(k.action);
+    for (const e of ["cw", "ccw", "press", "long_press"] as const) p.encoder[e] = fix(p.encoder[e]);
+  }
 }
 
 export function parseImported(text: string): DeckConfig {

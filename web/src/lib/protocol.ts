@@ -61,12 +61,16 @@ export function decodeResponse(f: Uint8Array): Response | null {
   return { cmd: f[0] & 0x7f, seq: f[1], status: f[3] as Status, more: f[4] === 1, data: f.slice(5, 5 + len) };
 }
 
+/** Comandos que escriben en la flash del deck: tienen más tiempo para responder. */
+const SLOW_CMDS = new Set<Cmd>([Cmd.COMMIT, Cmd.FACTORY_RESET]);
+const SLOW_TIMEOUT_MS = 10000;
+
 const u32le = (v: number) => new Uint8Array([v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff]);
 const ICON_NAME = /^[a-z0-9_-]{1,32}$/;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-interface Pending { cmd: number; seq: number; chunks: Uint8Array[]; resolve: (d: Uint8Array) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
+interface Pending { cmd: number; seq: number; timeoutMs: number; chunks: Uint8Array[]; resolve: (d: Uint8Array) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
 
 export class Client {
   private seq = 0;
@@ -101,7 +105,7 @@ export class Client {
       if (this.pending !== p) return;
       this.pending = null;
       p.reject(new DeviceError("El dispositivo no respondió a tiempo. ¿Se desconectó?"));
-    }, this.timeoutMs);
+    }, p.timeoutMs);
   }
 
   private finish() {
@@ -113,7 +117,8 @@ export class Client {
   request(cmd: Cmd, payload = new Uint8Array(0)): Promise<Uint8Array> {
     const run = () => new Promise<Uint8Array>((resolve, reject) => {
       this.seq = (this.seq + 1) & 0xff;
-      const p: Pending = { cmd, seq: this.seq, chunks: [], resolve, reject, timer: setTimeout(() => {}, 0) };
+      const timeoutMs = SLOW_CMDS.has(cmd) ? Math.max(this.timeoutMs, SLOW_TIMEOUT_MS) : this.timeoutMs;
+      const p: Pending = { cmd, seq: this.seq, timeoutMs, chunks: [], resolve, reject, timer: setTimeout(() => {}, 0) };
       this.pending = p;
       this.arm(p);
       this.t.send(encodeFrame(cmd, this.seq, payload)).catch((e) => {
