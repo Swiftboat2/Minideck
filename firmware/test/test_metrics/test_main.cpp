@@ -57,6 +57,14 @@ void test_never_received_not_fresh() {
   TEST_ASSERT_FALSE(metricsFresh(m, 100));
 }
 
+void test_agent_hello() {
+  auto hello = [](const char* s) { return isAgentHello(s, strlen(s)); };
+  TEST_ASSERT_TRUE(hello("{\"hello\":\"minideck-agent\"}"));
+  TEST_ASSERT_FALSE(hello("{\"cpu\":5}"));
+  TEST_ASSERT_FALSE(hello("{\"hello\":"));
+  TEST_ASSERT_FALSE(hello("{\"hello\":\"otro\"}"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_full_line);
@@ -65,5 +73,6 @@ int main(int, char**) {
   RUN_TEST(test_out_of_range_clamped);
   RUN_TEST(test_freshness);
   RUN_TEST(test_never_received_not_fresh);
+  RUN_TEST(test_agent_hello);
   return UNITY_END();
 }

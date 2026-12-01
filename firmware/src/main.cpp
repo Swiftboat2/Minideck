@@ -51,7 +51,10 @@ static void pollMetrics(uint32_t now) {
     const int c = Serial.read();
     if (c < 0) break;
     if (c == '\n') {
-      if (!overflow && len > 0) parseMetricsLine(line, len, metrics, now);
+      if (!overflow && len > 0) {
+        if (isAgentHello(line, len)) Serial.println(kAgentHelloReply);
+        else parseMetricsLine(line, len, metrics, now);
+      }
       len = 0;
       overflow = false;
     } else if (c != '\r') {

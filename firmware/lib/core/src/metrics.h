@@ -13,3 +13,8 @@ constexpr uint32_t kMetricsStaleMs = 3000;
 
 bool parseMetricsLine(const char* line, size_t len, Metrics& out, uint32_t nowMs);
 bool metricsFresh(const Metrics& m, uint32_t nowMs);
+
+// Saludo del agente: {"hello":"minideck-agent"}. El firmware responde kAgentHelloReply para que el
+// agente distinga el puerto del Minideck de otros con el mismo VID/PID (p. ej. el bootloader).
+bool isAgentHello(const char* line, size_t len);
+constexpr const char* kAgentHelloReply = "{\"minideck\":\"0.1.0\"}";
