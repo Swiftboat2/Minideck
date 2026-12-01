@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 #include <esp_system.h>
-#include <soc/rtc_cntl_reg.h>
+#include <esp32-hal-tinyusb.h>
 
 #include "devlog.h"
 #include "input_hw.h"
@@ -57,8 +57,8 @@ void DeviceBackend::reboot() {
 
 void DeviceBackend::enterBootloader() {
   delay(100);
-  REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
-  esp_restart();
+  // Igual que el core: devuelve el PHY USB al USB-Serial/JTAG y reinicia en modo descarga.
+  usb_persist_restart(RESTART_BOOTLOADER);
 }
 
 Status DeviceBackend::factoryReset() {

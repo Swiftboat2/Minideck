@@ -69,6 +69,23 @@ static void onUi(const UiEvent& e) {
   }
 }
 
+// Escaneo de teclas y encoder en su propia tarea (1 ms, prioridad alta): dibujar la pantalla o escribir
+// en flash desde loop() no hace perder pasos del encoder. loop() consume los eventos de la cola.
+struct TimedInput {
+  InputEvents ev;
+  uint32_t ms;
+};
+static QueueHandle_t inputQueue;
+
+static void inputTask(void*) {
+  TickType_t wake = xTaskGetTickCount();
+  for (;;) {
+    TimedInput ti{inputPoll(millis()), millis()};
+    if (ti.ev.changed || ti.ev.detents || ti.ev.encSwChanged) xQueueSend(inputQueue, &ti, 0);
+    vTaskDelayUntil(&wake, pdMS_TO_TICKS(1));
+  }
+}
+
 static ActionEngine engine(usb, onUi);
 static DeviceBackend backend(usb, config, engine, [] { uiSetConfig(&config); });
 static ProtocolHandler protocol(backend);
@@ -85,27 +102,28 @@ void setup() {
   profileDirty = false;
   uiBegin(&engine, &metrics);
   uiSetConfig(&config);
+  inputQueue = xQueueCreate(64, sizeof(TimedInput));
+  xTaskCreatePinnedToCore(inputTask, "input", 4096, nullptr, 5, nullptr, 0);
   enableLoopWDT();  // si loop() se cuelga más de ~5 s, el ESP32 se reinicia
   logf("%s", logDump().substr(0, logDump().find('\n')).c_str());  // motivo del último reinicio
   logf("Minideck %s listo: %u perfiles", MINIDECK_FW_VERSION, unsigned(config.profiles.size()));
 }
 
 void loop() {
-  static uint32_t last = 0;
   const uint32_t now = millis();
-  if (now != last) {
-    last = now;
-    InputEvents ev = inputPoll(now);
+  TimedInput ti;
+  while (xQueueReceive(inputQueue, &ti, 0) == pdTRUE) {
+    const InputEvents& ev = ti.ev;
     for (uint8_t k = 0; k < 9; ++k) {
       if (!(ev.changed & (1u << k))) continue;
-      if (ev.state & (1u << k)) engine.keyDown(k, now);
-      else engine.keyUp(k, now);
+      if (ev.state & (1u << k)) engine.keyDown(k, ti.ms);
+      else engine.keyUp(k, ti.ms);
     }
-    if (ev.detents) engine.encoderTurn(ev.detents, now);
-    if (ev.encSwChanged) engine.encoderButton(ev.encSwDown, now);
-    if (ev.changed || ev.detents || ev.encSwChanged) uiWake(now);
-    engine.tick(now);
+    if (ev.detents) engine.encoderTurn(ev.detents, ti.ms);
+    if (ev.encSwChanged) engine.encoderButton(ev.encSwDown, ti.ms);
+    uiWake(ti.ms);
   }
+  engine.tick(now);
 
   pollMetrics(now);
 

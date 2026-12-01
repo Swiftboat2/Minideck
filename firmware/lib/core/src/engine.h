@@ -21,6 +21,7 @@ struct UiEvent {
 constexpr uint32_t kLongPressMs = 600;
 constexpr uint32_t kStrokeGapMs = 8;
 constexpr uint32_t kLaunchWaitMs = 300;
+constexpr size_t kMaxQueuedItems = 1024;  // tope de la cola de macros (~16 KB)
 
 class ActionEngine {
  public:
@@ -48,6 +49,7 @@ class ActionEngine {
   void run(const Action& a, uint32_t nowMs);
   void enqueueText(const std::string& text);
   void enqueueCombo(uint8_t mods, const uint8_t* codes, uint8_t n);
+  void enqueueWait(uint32_t ms);
   void sendReport();
   void emit(UiEvent::Kind k, uint8_t v);
   const Profile* profile() const;
@@ -69,6 +71,7 @@ class ActionEngine {
 
   bool encDown_ = false;
   bool longFired_ = false;
+  bool turnedWhileDown_ = false;
   uint32_t encDownAt_ = 0;
   bool menuOpen_ = false;
   uint8_t menuSel_ = 0;

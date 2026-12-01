@@ -208,6 +208,36 @@ void test_key_pressed_event() {
   TEST_ASSERT_EQUAL(4, events[0].value);
 }
 
+void test_queue_after_long_uptime() {
+  FakeSink s; ActionEngine e(s, onUi); DeckConfig c = cfg3();
+  c.profiles[0].keys[0].action = text("ab");
+  e.setConfig(&c);
+  const uint32_t t0 = 0x80000010u;  // ~24,8 días encendido
+  e.keyDown(0, t0);
+  for (uint32_t t = t0; t <= t0 + 200; ++t) e.tick(t);
+  TEST_ASSERT_EQUAL(4, s.reports.size());
+}
+
+void test_queue_is_bounded() {
+  FakeSink s; ActionEngine e(s, onUi); DeckConfig c = cfg3();
+  c.profiles[0].keys[0].action = text(std::string(256, 'a').c_str());
+  e.setConfig(&c);
+  for (int i = 0; i < 20; ++i) { e.keyDown(0, 0); e.keyUp(0, 0); }
+  for (uint32_t t = 0; t <= 200000; t += 4) e.tick(t);
+  TEST_ASSERT_TRUE(s.reports.size() >= 512);           // la primera pulsación se escribe entera
+  TEST_ASSERT_TRUE(s.reports.size() <= kMaxQueuedItems);  // el resto se descarta
+}
+
+void test_turning_while_pressed_cancels_press() {
+  FakeSink s; ActionEngine e(s, onUi); DeckConfig c = cfg3();
+  e.setConfig(&c);
+  e.encoderButton(true, 0);
+  e.encoderTurn(+1, 100);
+  e.encoderButton(false, 200);
+  TEST_ASSERT_EQUAL(1, s.taps.size());  // solo el volumen, sin mute
+  TEST_ASSERT_EQUAL_HEX16(0xE9, s.taps[0]);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_keys_mirror);
@@ -223,5 +253,8 @@ int main(int, char**) {
   RUN_TEST(test_profile_next_wraps);
   RUN_TEST(test_launch);
   RUN_TEST(test_key_pressed_event);
+  RUN_TEST(test_queue_after_long_uptime);
+  RUN_TEST(test_queue_is_bounded);
+  RUN_TEST(test_turning_while_pressed_cancels_press);
   return UNITY_END();
 }

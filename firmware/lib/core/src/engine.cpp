@@ -45,6 +45,7 @@ void ActionEngine::sendReport() {
 }
 
 void ActionEngine::enqueueCombo(uint8_t mods, const uint8_t* codes, uint8_t n) {
+  if (queue_.size() + 2 > kMaxQueuedItems) return;  // se descarta: nunca un press sin su release
   QItem p{QItem::Press, mods, {}, n, 0};
   for (uint8_t i = 0; i < n && i < 6; ++i) p.codes[i] = codes[i];
   queue_.push_back(p);
@@ -63,7 +64,12 @@ void ActionEngine::enqueueText(const std::string& text) {
   }
 }
 
+void ActionEngine::enqueueWait(uint32_t ms) {
+  if (queue_.size() < kMaxQueuedItems) queue_.push_back(QItem{QItem::Wait, 0, {}, 0, ms});
+}
+
 void ActionEngine::run(const Action& a, uint32_t nowMs) {
+  if (queue_.empty()) nextAt_ = nowMs;  // cola ociosa: arranca ya (evita problemas de desborde de millis)
   switch (a.type) {
     case ActionType::None:
     case ActionType::Keys:  // las teclas sostenidas se manejan en keyDown/keyUp
@@ -81,7 +87,7 @@ void ActionEngine::run(const Action& a, uint32_t nowMs) {
     case ActionType::Launch: {
       const uint8_t r = 0x15;
       enqueueCombo(MOD_LGUI, &r, 1);
-      queue_.push_back(QItem{QItem::Wait, 0, {}, 0, kLaunchWaitMs});
+      enqueueWait(kLaunchWaitMs);
       enqueueText(a.text);
       const uint8_t enter = 0x28;
       enqueueCombo(0, &enter, 1);
@@ -91,7 +97,7 @@ void ActionEngine::run(const Action& a, uint32_t nowMs) {
       for (const auto& s : a.steps) {
         if (s.kind == SeqStep::Keys) enqueueCombo(s.mods, s.codes, s.ncodes);
         else if (s.kind == SeqStep::Text) enqueueText(s.text);
-        else queue_.push_back(QItem{QItem::Wait, 0, {}, 0, s.delayMs});
+        else enqueueWait(s.delayMs);
       }
       break;
     case ActionType::Profile: {
@@ -138,6 +144,7 @@ void ActionEngine::encoderTurn(int8_t detents, uint32_t nowMs) {
       menuSel_ = uint8_t(detents > 0 ? (menuSel_ + 1) % n : (menuSel_ + n - 1) % n);
       emit(UiEvent::MenuMoved, menuSel_);
     } else {
+      if (encDown_) turnedWhileDown_ = true;
       emit(UiEvent::EncoderTurned, detents > 0 ? 1 : 0);
       run(detents > 0 ? p->cw : p->ccw, nowMs);
     }
@@ -150,6 +157,7 @@ void ActionEngine::encoderButton(bool down, uint32_t nowMs) {
   if (down) {
     encDown_ = true;
     longFired_ = false;
+    turnedWhileDown_ = false;
     encDownAt_ = nowMs;
     return;
   }
@@ -159,7 +167,7 @@ void ActionEngine::encoderButton(bool down, uint32_t nowMs) {
     menuOpen_ = false;
     emit(UiEvent::MenuClosed, menuSel_);
     setActiveProfile(menuSel_);
-  } else if (!longFired_) {
+  } else if (!longFired_ && !turnedWhileDown_) {
     run(p->press, nowMs);
   }
 }

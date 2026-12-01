@@ -25,7 +25,7 @@ def build_manifest(version):
     return {
         "name": "Minideck",
         "version": version,
-        "new_install_prompt_erase": False,
+        "new_install_prompt_erase": True,  # si es False, ESP Web Tools borra el chip entero
         "builds": [{"chipFamily": "ESP32-S3", "parts": [{"path": n, "offset": o} for n, o in PARTS]}],
     }
 

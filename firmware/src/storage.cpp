@@ -9,17 +9,24 @@ static const char* kConfigPath = "/config.json";
 static const char* kStatePath = "/state.json";
 static const char* kIconDir = "/icons";
 
-static void removeOrphanTmp(const char* dir) {
+// Un .tmp huérfano quedó de un corte de energía. Si el archivo final no existe, el .tmp es la última
+// versión completa (el rename no llegó a correr): se promueve. Si existe, el .tmp se descarta.
+static void recoverTmp(const char* dir) {
   File d = LittleFS.open(dir);
   if (!d || !d.isDirectory()) return;
-  std::vector<std::string> victims;
+  std::vector<std::string> tmps;
   for (File f = d.openNextFile(); f; f = d.openNextFile()) {
     std::string n = f.path();
-    if (n.size() > 4 && n.compare(n.size() - 4, 4, ".tmp") == 0) victims.push_back(n);
+    if (n.size() > 4 && n.compare(n.size() - 4, 4, ".tmp") == 0) tmps.push_back(n);
   }
-  for (const auto& v : victims) {
-    LittleFS.remove(v.c_str());
-    logf("storage: borrado temporal huérfano %s", v.c_str());
+  for (const auto& t : tmps) {
+    const std::string final = t.substr(0, t.size() - 4);
+    if (LittleFS.exists(final.c_str())) {
+      LittleFS.remove(t.c_str());
+    } else {
+      LittleFS.rename(t.c_str(), final.c_str());
+      logf("storage: recuperado %s", final.c_str());
+    }
   }
 }
 
@@ -29,8 +36,8 @@ bool storageBegin() {
     return false;
   }
   if (!LittleFS.exists(kIconDir)) LittleFS.mkdir(kIconDir);
-  removeOrphanTmp("/");
-  removeOrphanTmp(kIconDir);
+  recoverTmp("/");
+  recoverTmp(kIconDir);
   return true;
 }
 
@@ -44,7 +51,7 @@ bool atomicWrite(const char* path, const uint8_t* data, size_t len) {
     LittleFS.remove(tmp.c_str());
     return false;
   }
-  LittleFS.remove(path);
+  // LittleFS reemplaza el destino de forma atómica: nunca hay un instante sin archivo válido.
   return LittleFS.rename(tmp.c_str(), path);
 }
 

@@ -22,7 +22,7 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(m["builds"][0]["chipFamily"], "ESP32-S3")
         offsets = [p["offset"] for p in m["builds"][0]["parts"]]
         self.assertEqual(offsets, [0x0, 0x8000, 0x10000])
-        self.assertFalse(m["new_install_prompt_erase"])
+        self.assertTrue(m["new_install_prompt_erase"])  # sin esto ESP Web Tools borra todo el chip
 
     def test_write_dist_copies_and_writes_manifest(self):
         with tempfile.TemporaryDirectory() as build, tempfile.TemporaryDirectory() as out:

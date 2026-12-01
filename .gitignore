@@ -5,3 +5,4 @@ obj/
 .superpowers/
 firmware/dist/
 web/dist/
+__pycache__/
