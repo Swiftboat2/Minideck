@@ -5,6 +5,7 @@ import { describeAction } from "../lib/keycodes";
 import { actionEditor } from "./action-editor";
 import { h, replace, toast } from "./dom";
 import { firmwarePanel } from "./firmware";
+import { mediaToUpload, screenPanel, type PendingMedia } from "./screen-editor";
 
 type EncKey = "cw" | "ccw" | "press" | "long_press";
 type Selection = { kind: "key"; i: number } | { kind: "enc"; k: EncKey };
@@ -22,6 +23,8 @@ const state = {
   busy: false,
   custom: new Map<string, IconData>(),   // iconos subidos por el usuario en esta sesión
   deviceIcons: new Set<string>(),         // iconos que ya están guardados en el deck
+  pendingMedia: new Map<string, PendingMedia>(),  // fotos/GIF preparados en esta sesión
+  deviceMedia: new Set<string>(),         // fotos/GIF que ya están en el deck
 };
 
 function safeGet(k: string): string | null {
@@ -92,6 +95,8 @@ async function pullFromDevice() {
     state.busy = true; render();
     // Los iconos del deck se leen siempre: hacen falta para guardar aunque se conserve el borrador.
     state.deviceIcons = new Set(await c.client.listIcons());
+    // un firmware anterior a la pantalla personalizable no conoce el comando: sin medios
+    state.deviceMedia = new Set(await c.client.listMedia().catch(() => [] as string[]));
     if (state.dirty && !confirm("Tenés cambios sin guardar en esta página. ¿Descartarlos y cargar la configuración del deck?\n\n(Cancelar = conservar tus cambios; después podés guardarlos en el deck.)")) {
       toast(`Conectado · firmware ${c.firmware}. Se conservan tus cambios sin guardar.`, "info");
       return;
@@ -114,6 +119,9 @@ async function saveToDevice() {
   if (errs.length) { toast(`Hay errores en la configuración:\n${errs.slice(0, 5).join("\n")}`, "error"); return; }
   const needed = new Set(state.cfg.profiles.flatMap((p) => p.keys.map((k) => k.icon)).filter(Boolean));
   const missing = [...needed].filter((n) => !state.deviceIcons.has(n) || state.custom.has(n));
+  const med = mediaToUpload(state.cfg, state.pendingMedia, state.deviceMedia);
+  if (med.missing.length) { toast("Pantalla: falta elegir de nuevo una foto o GIF (no está en el deck ni en esta página).", "error"); return; }
+  const steps = missing.length + med.upload.length + 1;
   state.busy = true; render();
   const progress = document.getElementById("save-progress") as HTMLProgressElement | null;
   try {
@@ -124,11 +132,20 @@ async function saveToDevice() {
         if (state.deviceIcons.has(name)) continue;
         throw new Error(`Falta la imagen del icono "${name}". Elegí otro o subilo de nuevo.`);
       }
-      await c.client.putIcon(name, d.rgb565, (f) => { if (progress) progress.value = (done + f) / (missing.length + 1); });
+      await c.client.putIcon(name, d.rgb565, (f) => { if (progress) progress.value = (done + f) / steps; });
       state.deviceIcons.add(name);
       done++;
     }
-    await c.client.putConfig(JSON.stringify(state.cfg), (f) => { if (progress) progress.value = (done + f) / (missing.length + 1); });
+    for (const name of med.upload) {
+      await c.client.putMedia(name, state.pendingMedia.get(name)!.bytes, (f) => { if (progress) progress.value = (done + f) / steps; });
+      state.deviceMedia.add(name);
+      done++;
+    }
+    await c.client.putConfig(JSON.stringify(state.cfg), (f) => { if (progress) progress.value = (done + f) / steps; });
+    // limpieza: fotos/GIF que ya no usa la pantalla (si falla no importa, solo ocupan lugar)
+    for (const name of [...state.deviceMedia].filter((n) => !med.referenced.has(n))) {
+      await c.client.deleteMedia(name).then(() => state.deviceMedia.delete(name)).catch(() => {});
+    }
     saveDraft(false);
     toast("Guardado en el Minideck.", "ok");
   } catch (e) {
@@ -320,8 +337,8 @@ function devicePanel(): HTMLElement {
         } }, "Ver registro"),
         h("button", { class: "secondary", onclick: async () => { await c.client.reboot().catch(() => {}); toast("Reiniciando…"); } }, "Reiniciar"),
         h("button", { class: "secondary danger", onclick: async () => {
-          if (!confirm("Esto borra la configuración y los iconos guardados en el deck. ¿Seguir?")) return;
-          try { await c.client.factoryReset(); state.deviceIcons.clear(); await pullFromDevice(); } catch (e) { toast((e as Error).message, "error"); }
+          if (!confirm("Esto borra la configuración, los iconos y las fotos/GIF guardados en el deck. ¿Seguir?")) return;
+          try { await c.client.factoryReset(); state.deviceIcons.clear(); state.deviceMedia.clear(); await pullFromDevice(); } catch (e) { toast((e as Error).message, "error"); }
         } }, "Restablecer de fábrica")),
     logBox);
 }
@@ -346,7 +363,10 @@ export function render() {
     "Tu navegador no permite conectar dispositivos USB (WebHID). Usá Chrome o Edge en una computadora. Igual podés preparar una configuración y exportarla."));
   nodes.push(h("main", { class: "layout" },
     h("div", { class: "col-left" }, profilesPanel(), settingsPanel()),
-    h("div", { class: "col-center" }, h("div", { id: "deck" }, deckPreview()), backupPanel(), devicePanel(), fwPanel),
+    h("div", { class: "col-center" }, h("div", { id: "deck" }, deckPreview()), screenPanel({
+      cfg: () => state.cfg, changed: () => changed(), pending: state.pendingMedia,
+      deviceMedia: () => state.deviceMedia, profileName: () => profile()?.name ?? "",
+    }), backupPanel(), devicePanel(), fwPanel),
     h("div", { class: "col-right" }, editorPanel())));
   replace(app, ...nodes);
   if (focusId) document.getElementById(focusId)?.focus();

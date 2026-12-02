@@ -126,3 +126,24 @@ progress { width: 100%; accent-color: var(--accent); }
 .toast { padding: .6rem .9rem; border-radius: 8px; background: var(--card-2); border: 1px solid var(--line); white-space: pre-line; }
 .toast.ok { border-color: var(--ok); }
 .toast.error { border-color: var(--danger); }
+
+/* ---------- Pantalla ---------- */
+.screen-preview { position: relative; width: 320px; height: 172px; max-width: 100%; border-radius: 10px; overflow: hidden;
+  border: 6px solid #000; box-sizing: content-box; margin: .25rem 0 .75rem; font: 13px/1.3 system-ui, sans-serif; }
+.screen-preview .slot { position: absolute; overflow: hidden; display: grid; place-items: center; }
+.screen-preview .slot + .slot { outline: 1px dashed rgba(255, 255, 255, .15); }
+.screen-preview .slot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.screen-preview .slot-msg { color: var(--muted); font-size: .8rem; text-align: center; padding: .5rem; }
+.screen-preview .slot-line { white-space: nowrap; font-size: .8rem; }
+.screen-preview .slot-metrics { align-self: start; justify-self: start; padding: 4px 8px; display: grid; gap: 6px; }
+.screen-preview .mini-keys { display: grid; gap: 2px; }
+.screen-preview .mini-keys span { background: #1c1c1c; border-radius: 5px; }
+.segmented { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; width: fit-content; }
+.segmented .seg { border: 0; border-radius: 0; background: transparent; color: var(--text); padding: .4rem .8rem; }
+.segmented .seg + .seg { border-left: 1px solid var(--line); }
+.segmented .seg.active { background: var(--accent); color: #fff; }
+.label { display: block; font-size: .85rem; color: var(--muted); margin: .6rem 0 .25rem; }
+.checks { border: 0; padding: 0; margin: .4rem 0 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.checks label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; color: var(--text); }
+label.color { display: inline-flex; align-items: center; gap: .5rem; margin-right: 1rem; }
+label.color input { width: 2.2rem; height: 1.6rem; padding: 0; border: 1px solid var(--line); background: none; }

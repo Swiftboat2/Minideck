@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@tabler/icons": "^3.55.0",
-    "esptool-js": "^0.7.1"
+    "esptool-js": "^0.7.1",
+    "gifenc": "^1.0.3"
   }
 }
