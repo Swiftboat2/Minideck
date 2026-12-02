@@ -10,8 +10,9 @@ static Debouncer debouncer(5);
 static QuadratureDecoder quad(4);
 
 void inputBegin() {
-  for (uint8_t r : pins::ROWS) pinMode(r, INPUT);  // filas inactivas en alta impedancia
-  for (uint8_t c : pins::COLS) pinMode(c, INPUT_PULLUP);
+  // la línea que se maneja queda en alta impedancia; la que se lee, con pull-up
+  for (uint8_t r : pins::ROWS) pinMode(r, pins::DIODES_TO_COLS ? INPUT_PULLUP : INPUT);
+  for (uint8_t c : pins::COLS) pinMode(c, pins::DIODES_TO_COLS ? INPUT : INPUT_PULLUP);
   pinMode(pins::ENC_A, INPUT_PULLUP);
   pinMode(pins::ENC_B, INPUT_PULLUP);
   pinMode(pins::ENC_SW, INPUT_PULLUP);
@@ -20,8 +21,20 @@ void inputBegin() {
 
 void inputSetStepsPerDetent(uint8_t s) { quad.setStepsPerDetent(s); }
 
+// Una línea por vez en LOW (las demás en alta impedancia) y se leen las otras con pull-up.
 static uint16_t scanMatrix() {
   uint16_t raw = 0;
+  if (pins::DIODES_TO_COLS) {  // corriente de fila a columna: se manejan columnas, se leen filas
+    for (int c = 0; c < 3; ++c) {
+      pinMode(pins::COLS[c], OUTPUT);
+      digitalWrite(pins::COLS[c], LOW);
+      delayMicroseconds(5);
+      for (int r = 0; r < 3; ++r)
+        if (digitalRead(pins::ROWS[r]) == LOW) raw |= uint16_t(1u << (r * 3 + c));
+      pinMode(pins::COLS[c], INPUT);
+    }
+    return raw;
+  }
   for (int r = 0; r < 3; ++r) {
     pinMode(pins::ROWS[r], OUTPUT);
     digitalWrite(pins::ROWS[r], LOW);
