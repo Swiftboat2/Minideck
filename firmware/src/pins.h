@@ -6,7 +6,8 @@
 // y anotarlo en el spec (3.3).
 namespace pins {
 // Fila 0 = fila de atrás (junto a la pantalla). Índice de tecla = fila * 3 + columna.
-constexpr uint8_t ROWS[3] = {1, 2, 4};
+// Fila 0 en GPIO 11 (no 1): así quedó soldado el prototipo.
+constexpr uint8_t ROWS[3] = {11, 2, 4};
 constexpr uint8_t COLS[3] = {5, 6, 7};
 // Si el encoder cuenta al revés, intercambiar ENC_A y ENC_B.
 constexpr uint8_t ENC_A = 8;

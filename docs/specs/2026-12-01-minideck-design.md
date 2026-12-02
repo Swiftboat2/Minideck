@@ -50,10 +50,10 @@ Candidatos libres: GPIO 1–13 y 47. **Verificar contra la serigrafía/esquemát
 
 | Señal | GPIO |
 |---|---|
-| ROW0 / ROW1 / ROW2 | 1 / 2 / 4 |
+| ROW0 / ROW1 / ROW2 | 11 / 2 / 4 (ROW0 movida de 1 a 11 al soldar el prototipo) |
 | COL0 / COL1 / COL2 | 5 / 6 / 7 |
 | ENC_A / ENC_B / ENC_SW | 8 / 9 / 10 |
-| Reserva | 11, 12, 13, 47 |
+| Libres en el header | 1, 3 (de arranque: no usar) |
 
 Si alguno no está expuesto, se reemplaza por otro de la reserva; el firmware define los pines en un único archivo de configuración.
 
