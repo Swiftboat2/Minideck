@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "config.h"  // validMediaName
+
 uint32_t crc32(const uint8_t* d, size_t n, uint32_t seed) {
   uint32_t c = ~seed;
   for (size_t i = 0; i < n; ++i) {
@@ -82,6 +84,9 @@ void ProtocolHandler::onFrame(const uint8_t f[kFrameSize]) {
         if (total > kMaxConfigBytes) { respond(cmd, seq, ERR_TOO_LARGE); return; }
       } else if (target == TARGET_ICON) {
         if (total != kIconBytes || !validIconName(name)) { respond(cmd, seq, ERR_INVALID); return; }
+      } else if (target == TARGET_MEDIA) {
+        if (total == 0 || !validMediaName(name)) { respond(cmd, seq, ERR_INVALID); return; }
+        if (total > kMaxMediaBytes) { respond(cmd, seq, ERR_TOO_LARGE); return; }
       } else {
         respond(cmd, seq, ERR_INVALID);
         return;
@@ -106,7 +111,8 @@ void ProtocolHandler::onFrame(const uint8_t f[kFrameSize]) {
       if (crc32(buf_.data(), buf_.size()) != readU32(pl)) { abortUpload(); respond(cmd, seq, ERR_CRC); return; }
       Status st;
       if (target_ == TARGET_CONFIG) st = b_.writeConfigJson(std::string(buf_.begin(), buf_.end()));
-      else st = b_.writeIcon(name_, buf_);
+      else if (target_ == TARGET_ICON) st = b_.writeIcon(name_, buf_);
+      else st = b_.writeMedia(name_, buf_);
       abortUpload();
       respond(cmd, seq, st);
       return;
@@ -114,6 +120,17 @@ void ProtocolHandler::onFrame(const uint8_t f[kFrameSize]) {
     case DELETE_ICON: {
       std::string name(reinterpret_cast<const char*>(pl), len);
       respond(cmd, seq, validIconName(name) ? b_.deleteIcon(name) : ERR_INVALID);
+      return;
+    }
+    case LIST_MEDIA: {
+      std::string d;
+      for (const auto& n : b_.listMedia()) d += (d.empty() ? "" : "\n") + n;
+      respondStream(cmd, seq, d);
+      return;
+    }
+    case DELETE_MEDIA: {
+      std::string name(reinterpret_cast<const char*>(pl), len);
+      respond(cmd, seq, validMediaName(name) ? b_.deleteMedia(name) : ERR_INVALID);
       return;
     }
     case SET_PROFILE:

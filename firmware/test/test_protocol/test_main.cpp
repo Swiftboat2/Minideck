@@ -35,6 +35,11 @@ struct FakeBackend : ProtocolBackend {
   void reboot() override { rebooted = true; }
   void enterBootloader() override { bootloader = true; }
   Status factoryReset() override { return OK; }
+  std::vector<std::pair<std::string, std::vector<uint8_t>>> media;
+  std::vector<std::string> deletedMedia;
+  Status writeMedia(const std::string& n, const std::vector<uint8_t>& d) override { media.push_back({n, d}); return OK; }
+  std::vector<std::string> listMedia() override { return {"gato.gif", "foto.img"}; }
+  Status deleteMedia(const std::string& n) override { deletedMedia.push_back(n); return OK; }
 };
 
 static void frame(ProtocolHandler& h, uint8_t cmd, uint8_t seq, const std::vector<uint8_t>& payload) {
@@ -225,6 +230,46 @@ void test_len_too_big() {
   TEST_ASSERT_EQUAL(ERR_INVALID, b.sent.back().status());
 }
 
+void test_media_upload() {
+  FakeBackend b; ProtocolHandler h(b);
+  std::vector<uint8_t> data(1000);
+  for (size_t i = 0; i < data.size(); ++i) data[i] = uint8_t(i * 7);
+  upload(h, TARGET_MEDIA, "gato.gif", data, crc32(data.data(), data.size()));
+  TEST_ASSERT_EQUAL(OK, b.sent.back().status());
+  TEST_ASSERT_EQUAL(1, b.media.size());
+  TEST_ASSERT_EQUAL_STRING("gato.gif", b.media[0].first.c_str());
+  TEST_ASSERT(b.media[0].second == data);
+}
+
+void test_media_upload_rejects_bad_name_and_size() {
+  FakeBackend b; ProtocolHandler h(b);
+  frame(h, BEGIN_UPLOAD, 1, beginPayload(TARGET_MEDIA, 100, "Gato.GIF"));
+  TEST_ASSERT_EQUAL(ERR_INVALID, b.sent.back().status());
+  frame(h, BEGIN_UPLOAD, 2, beginPayload(TARGET_MEDIA, 0, "gato.gif"));
+  TEST_ASSERT_EQUAL(ERR_INVALID, b.sent.back().status());
+  frame(h, BEGIN_UPLOAD, 3, beginPayload(TARGET_MEDIA, uint32_t(kMaxMediaBytes) + 1, "gato.gif"));
+  TEST_ASSERT_EQUAL(ERR_TOO_LARGE, b.sent.back().status());
+  frame(h, BEGIN_UPLOAD, 4, beginPayload(TARGET_MEDIA, uint32_t(kMaxMediaBytes), "gato.gif"));
+  TEST_ASSERT_EQUAL(OK, b.sent.back().status());
+}
+
+void test_list_media() {
+  FakeBackend b; ProtocolHandler h(b);
+  frame(h, LIST_MEDIA, 9, {});
+  TEST_ASSERT_EQUAL(OK, b.sent.back().status());
+  TEST_ASSERT_EQUAL_STRING("gato.gif\nfoto.img", b.sent.back().data().c_str());
+}
+
+void test_delete_media() {
+  FakeBackend b; ProtocolHandler h(b);
+  frame(h, DELETE_MEDIA, 1, bytes("gato.gif"));
+  TEST_ASSERT_EQUAL(OK, b.sent.back().status());
+  TEST_ASSERT_EQUAL(1, b.deletedMedia.size());
+  frame(h, DELETE_MEDIA, 2, bytes("../config.json"));
+  TEST_ASSERT_EQUAL(ERR_INVALID, b.sent.back().status());
+  TEST_ASSERT_EQUAL(1, b.deletedMedia.size());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_crc_check_value);
@@ -247,5 +292,9 @@ int main(int, char**) {
   RUN_TEST(test_bootloader_responds_first);
   RUN_TEST(test_unknown_cmd);
   RUN_TEST(test_len_too_big);
+  RUN_TEST(test_media_upload);
+  RUN_TEST(test_media_upload_rejects_bad_name_and_size);
+  RUN_TEST(test_list_media);
+  RUN_TEST(test_delete_media);
   return UNITY_END();
 }

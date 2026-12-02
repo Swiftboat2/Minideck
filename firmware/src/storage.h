@@ -19,4 +19,9 @@ std::vector<std::string> listIconFiles();
 bool writeIconFile(const std::string& name, const std::vector<uint8_t>& rgb565);
 bool readIconFile(const std::string& name, uint8_t* out, size_t len);
 bool deleteIconFile(const std::string& name);
+// Medios de la pantalla (/media). readMediaFile reserva en PSRAM; liberar con heap_caps_free.
+std::vector<std::string> listMediaFiles();
+bool writeMediaFile(const std::string& name, const std::vector<uint8_t>& data);
+bool readMediaFile(const std::string& name, uint8_t*& out, size_t& len);
+bool deleteMediaFile(const std::string& name);
 bool wipeUserData();

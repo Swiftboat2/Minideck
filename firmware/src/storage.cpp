@@ -2,12 +2,14 @@
 
 #include <ArduinoJson.h>
 #include <LittleFS.h>
+#include <esp_heap_caps.h>
 
 #include "devlog.h"
 
 static const char* kConfigPath = "/config.json";
 static const char* kStatePath = "/state.json";
 static const char* kIconDir = "/icons";
+static const char* kMediaDir = "/media";
 
 // Un .tmp huérfano quedó de un corte de energía. Si el archivo final no existe, el .tmp es la última
 // versión completa (el rename no llegó a correr): se promueve. Si existe, el .tmp se descarta.
@@ -36,8 +38,10 @@ bool storageBegin() {
     return false;
   }
   if (!LittleFS.exists(kIconDir)) LittleFS.mkdir(kIconDir);
+  if (!LittleFS.exists(kMediaDir)) LittleFS.mkdir(kMediaDir);
   recoverTmp("/");
   recoverTmp(kIconDir);
+  recoverTmp(kMediaDir);
   return true;
 }
 
@@ -117,8 +121,42 @@ bool readIconFile(const std::string& name, uint8_t* out, size_t len) {
 
 bool deleteIconFile(const std::string& name) { return LittleFS.remove(iconPath(name).c_str()); }
 
+static std::string mediaPath(const std::string& name) { return std::string(kMediaDir) + "/" + name; }
+
+std::vector<std::string> listMediaFiles() {
+  std::vector<std::string> out;
+  File d = LittleFS.open(kMediaDir);
+  if (!d || !d.isDirectory()) return out;
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+    std::string n = f.name();
+    if (validMediaName(n)) out.push_back(n);  // descarta .tmp
+  }
+  return out;
+}
+
+bool writeMediaFile(const std::string& name, const std::vector<uint8_t>& data) {
+  return atomicWrite(mediaPath(name).c_str(), data.data(), data.size());
+}
+
+bool readMediaFile(const std::string& name, uint8_t*& out, size_t& len) {
+  out = nullptr;
+  len = 0;
+  File f = LittleFS.open(mediaPath(name).c_str(), "r");
+  if (!f) return false;
+  len = f.size();
+  out = static_cast<uint8_t*>(heap_caps_malloc(len ? len : 1, MALLOC_CAP_SPIRAM));
+  if (!out) { f.close(); return false; }
+  const size_t n = f.read(out, len);
+  f.close();
+  if (n != len) { heap_caps_free(out); out = nullptr; return false; }
+  return true;
+}
+
+bool deleteMediaFile(const std::string& name) { return LittleFS.remove(mediaPath(name).c_str()); }
+
 bool wipeUserData() {
   for (const auto& n : listIconFiles()) deleteIconFile(n);
+  for (const auto& n : listMediaFiles()) deleteMediaFile(n);
   LittleFS.remove(kConfigPath);
   LittleFS.remove(kStatePath);
   return true;

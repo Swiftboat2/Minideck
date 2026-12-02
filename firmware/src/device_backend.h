@@ -25,6 +25,9 @@ class DeviceBackend : public ProtocolBackend {
   void reboot() override;
   void enterBootloader() override;
   Status factoryReset() override;
+  Status writeMedia(const std::string& name, const std::vector<uint8_t>& data) override;
+  std::vector<std::string> listMedia() override;
+  Status deleteMedia(const std::string& name) override;
 
  private:
   UsbHid& usb_;

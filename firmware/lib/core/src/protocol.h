@@ -19,10 +19,12 @@ constexpr size_t kIconBytes = 48 * 48 * 2;
 
 enum Cmd : uint8_t {
   HELLO = 0x01, GET_CONFIG = 0x02, BEGIN_UPLOAD = 0x03, DATA = 0x04, COMMIT = 0x05, LIST_ICONS = 0x06,
-  DELETE_ICON = 0x07, SET_PROFILE = 0x08, GET_LOG = 0x09, REBOOT = 0x0A, ENTER_BOOTLOADER = 0x0B, FACTORY_RESET = 0x0C
+  DELETE_ICON = 0x07, SET_PROFILE = 0x08, GET_LOG = 0x09, REBOOT = 0x0A, ENTER_BOOTLOADER = 0x0B, FACTORY_RESET = 0x0C,
+  LIST_MEDIA = 0x0E, DELETE_MEDIA = 0x0F  // 0x0D quedó reservado (SET_TIME, cancelado)
 };
 enum Status : uint8_t { OK = 0, ERR_CRC = 1, ERR_INVALID = 2, ERR_NOSPACE = 3, ERR_STATE = 4, ERR_UNKNOWN_CMD = 5, ERR_TOO_LARGE = 6 };
-enum UploadTarget : uint8_t { TARGET_CONFIG = 0, TARGET_ICON = 1 };
+enum UploadTarget : uint8_t { TARGET_CONFIG = 0, TARGET_ICON = 1, TARGET_MEDIA = 2 };
+constexpr size_t kMaxMediaBytes = 1048576;  // por archivo de /media (imagen o GIF)
 
 struct ProtocolBackend {
   virtual ~ProtocolBackend() = default;
@@ -38,6 +40,9 @@ struct ProtocolBackend {
   virtual void reboot() = 0;
   virtual void enterBootloader() = 0;
   virtual Status factoryReset() = 0;
+  virtual Status writeMedia(const std::string& name, const std::vector<uint8_t>& data) = 0;
+  virtual std::vector<std::string> listMedia() = 0;
+  virtual Status deleteMedia(const std::string& name) = 0;
 };
 
 class ProtocolHandler {

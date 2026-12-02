@@ -70,3 +70,17 @@ Status DeviceBackend::factoryReset() {
   if (onConfigChanged_) onConfigChanged_();
   return OK;
 }
+
+Status DeviceBackend::writeMedia(const std::string& name, const std::vector<uint8_t>& data) {
+  if (!writeMediaFile(name, data)) return ERR_NOSPACE;
+  if (onConfigChanged_) onConfigChanged_();  // la UI recarga los medios
+  return OK;
+}
+
+std::vector<std::string> DeviceBackend::listMedia() { return listMediaFiles(); }
+
+Status DeviceBackend::deleteMedia(const std::string& name) {
+  if (!deleteMediaFile(name)) return ERR_INVALID;
+  if (onConfigChanged_) onConfigChanged_();
+  return OK;
+}
