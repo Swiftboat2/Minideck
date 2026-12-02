@@ -68,6 +68,11 @@ export function decodeResponse(f: Uint8Array): Response | null {
 const SLOW_CMDS = new Set<Cmd>([Cmd.COMMIT, Cmd.FACTORY_RESET]);
 const SLOW_TIMEOUT_MS = 10000;
 
+/** Tiempo para el COMMIT: grabar 1 MB en la flash del deck lleva varios segundos (~30 ms por KB de margen). */
+export function commitTimeoutMs(bytes: number) {
+  return SLOW_TIMEOUT_MS + (bytes > 64 * 1024 ? Math.ceil(bytes / 1024) * 30 : 0);
+}
+
 const u32le = (v: number) => new Uint8Array([v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff]);
 const ICON_NAME = /^[a-z0-9_-]{1,32}$/;
 const enc = new TextEncoder();
@@ -117,10 +122,10 @@ export class Client {
   }
 
   /** Envía una trama y espera su respuesta completa. Las peticiones se serializan. */
-  request(cmd: Cmd, payload = new Uint8Array(0)): Promise<Uint8Array> {
+  request(cmd: Cmd, payload = new Uint8Array(0), timeoutOverrideMs?: number): Promise<Uint8Array> {
     const run = () => new Promise<Uint8Array>((resolve, reject) => {
       this.seq = (this.seq + 1) & 0xff;
-      const timeoutMs = SLOW_CMDS.has(cmd) ? Math.max(this.timeoutMs, SLOW_TIMEOUT_MS) : this.timeoutMs;
+      const timeoutMs = timeoutOverrideMs ?? (SLOW_CMDS.has(cmd) ? Math.max(this.timeoutMs, SLOW_TIMEOUT_MS) : this.timeoutMs);
       const p: Pending = { cmd, seq: this.seq, timeoutMs, chunks: [], resolve, reject, timer: setTimeout(() => {}, 0) };
       this.pending = p;
       this.arm(p);
@@ -155,7 +160,7 @@ export class Client {
       await this.request(Cmd.DATA, data.slice(off, off + MAX_PAYLOAD));
       onProgress?.(Math.min(1, (off + MAX_PAYLOAD) / data.length));
     }
-    await this.request(Cmd.COMMIT, u32le(crc32(data)));
+    await this.request(Cmd.COMMIT, u32le(crc32(data)), Math.max(this.timeoutMs, commitTimeoutMs(data.length)));
     onProgress?.(1);
   }
 

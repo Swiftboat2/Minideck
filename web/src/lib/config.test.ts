@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultConfig, defaultScreen, parseImported, TEMPLATES, validateConfig, type DeckConfig } from "./config";
+import { defaultConfig, defaultScreen, normalizeScreen, parseImported, setTemplate, TEMPLATES, validateConfig, type DeckConfig, type ScreenConfig } from "./config";
 
 const clone = (c: DeckConfig): DeckConfig => JSON.parse(JSON.stringify(c));
 
@@ -111,4 +111,24 @@ describe("pantalla", () => {
     ["tipo desconocido", { template: "una", slots: [{ type: "clock" }] }],
   ];
   for (const [name, screen] of bad) it(`rechaza ${name}`, () => expect(validateConfig(withScreen(screen)).length).toBeGreaterThan(0));
+});
+
+describe("pantalla: casos borde", () => {
+  it('"screen": null vale como ausente (igual que el firmware)', () => {
+    expect(validateConfig({ ...defaultConfig(), screen: null } as unknown as DeckConfig)).toEqual([]);
+  });
+  it("cambiar de plantilla no deja dos grillas de teclas", () => {
+    const s = { template: "una", bg: "#000000", fg: "#ffffff", slots: [{ type: "gif", name: "a.gif" }] } as ScreenConfig;
+    setTemplate(s, "mitades");
+    expect(s.slots).toEqual([{ type: "keys" }, { type: "metrics", items: ["cpu", "gpu", "ram"] }]);
+  });
+  it("conserva lo que entra igual y descarta fotos de otro tamaño", () => {
+    const s = { template: "mitades", bg: "#000000", fg: "#ffffff", slots: [{ type: "metrics", items: ["vol"] }, { type: "image", name: "b.img" }] } as ScreenConfig;
+    setTemplate(s, "franja");
+    expect(s.slots[0]).toEqual({ type: "metrics", items: ["vol"] });
+    expect(s.slots[1]).toEqual({ type: "metrics", items: ["cpu", "gpu", "ram"] });
+  });
+  it("normalizeScreen completa colores faltantes", () => {
+    expect(normalizeScreen({ template: "una", slots: [{ type: "keys" }] } as unknown as ScreenConfig)).toMatchObject({ bg: "#000000", fg: "#ffffff" });
+  });
 });

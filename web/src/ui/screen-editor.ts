@@ -1,5 +1,5 @@
 // Sección "Pantalla": plantilla, qué va en cada hueco, colores, fotos/GIF y vista previa a escala real.
-import { defaultScreen, METRICS, TEMPLATES, widgetsFor, type DeckConfig, type MetricName, type Rect, type ScreenConfig, type TemplateName, type Widget } from "../lib/config";
+import { defaultScreen, METRICS, normalizeScreen, setTemplate, TEMPLATES, widgetsFor, type DeckConfig, type MetricName, type ScreenConfig, type TemplateName, type Widget } from "../lib/config";
 import { mediaName } from "../lib/media";
 import { convertGif, convertImage } from "../media-convert";
 import { h, toast } from "./dom";
@@ -12,6 +12,7 @@ export interface ScreenCtx {
   pending: Map<string, PendingMedia>;  // archivos preparados en esta sesión (con vista previa)
   deviceMedia: () => Set<string>;       // archivos que ya están en el deck
   profileName: () => string;
+  busy: () => boolean;                 // guardando en el deck: no se toca la pantalla
 }
 
 const TEMPLATE_LABEL: Record<TemplateName, string> = { una: "Una sola", mitades: "Dos mitades", franja: "Grande + franja" };
@@ -19,23 +20,7 @@ const TYPE_LABEL: Record<Widget["type"], string> = { image: "Foto", gif: "GIF", 
 const METRIC_LABEL: Record<MetricName, string> = { cpu: "CPU", gpu: "GPU", ram: "RAM", vol: "Volumen" };
 const SLOT_NAME: Record<TemplateName, string[]> = { una: ["Pantalla completa"], mitades: ["Mitad izquierda", "Mitad derecha"], franja: ["Grande (arriba)", "Franja (abajo)"] };
 
-export const screenOf = (c: DeckConfig): ScreenConfig => (c.screen ??= defaultScreen());
-
-function defaultWidget(r: Rect): Widget {
-  return r.h >= 150 ? { type: "keys" } : { type: "metrics", items: ["cpu", "gpu", "ram"] };
-}
-
-function setTemplate(s: ScreenConfig, t: TemplateName) {
-  const old = TEMPLATES[s.template], rects = TEMPLATES[t];
-  s.slots = rects.map((r, i) => {
-    const w = s.slots[i];
-    if (!w || !widgetsFor(r).includes(w.type)) return defaultWidget(r);
-    // una foto/GIF preparada para otro tamaño se vería recortada: se vuelve a elegir
-    if ((w.type === "image" || w.type === "gif") && (old[i]?.w !== r.w || old[i]?.h !== r.h)) return defaultWidget(r);
-    return w;
-  });
-  s.template = t;
-}
+export const screenOf = (c: DeckConfig): ScreenConfig => normalizeScreen((c.screen ??= defaultScreen()));
 
 function preview(ctx: ScreenCtx): HTMLElement {
   const s = screenOf(ctx.cfg());
@@ -69,7 +54,21 @@ async function pickFile(ctx: ScreenCtx, slot: number, kind: "image" | "gif", fil
   try {
     toast(kind === "gif" ? "Preparando el GIF…" : "Preparando la foto…");
     const conv = kind === "gif" ? await convertGif(file, r.w, r.h, s.bg) : await convertImage(file, r.w, r.h, s.bg);
+    // la conversión tarda: si mientras tanto cambió la plantilla, se cargó otra config o se está guardando,
+    // el resultado ya no corresponde a ese hueco y se descarta
+    const now = screenOf(ctx.cfg());
+    if (now !== s || TEMPLATES[s.template][slot] !== r || ctx.busy()) {
+      if (conv.previewUrl.startsWith("blob:")) URL.revokeObjectURL(conv.previewUrl);
+      toast("La pantalla cambió mientras se preparaba el archivo; elegilo de nuevo.", "error");
+      return;
+    }
     const name = mediaName(file.name, kind === "gif" ? "gif" : "img");
+    const prev = s.slots[slot];
+    if ((prev.type === "image" || prev.type === "gif") && ctx.pending.has(prev.name)) {
+      const old = ctx.pending.get(prev.name)!;
+      if (old.previewUrl.startsWith("blob:")) URL.revokeObjectURL(old.previewUrl);
+      ctx.pending.delete(prev.name);
+    }
     ctx.pending.set(name, { bytes: conv.bytes, previewUrl: conv.previewUrl });
     s.slots[slot] = { type: kind, name };
     if (conv.note) toast(conv.note, "info");
@@ -95,10 +94,12 @@ function slotEditor(ctx: ScreenCtx, i: number): HTMLElement {
   let extra: HTMLElement | null = null;
   if (w.type === "image" || w.type === "gif") {
     const kind = w.type;
+    const lost = w.name && !ctx.pending.has(w.name) && !ctx.deviceMedia().has(w.name);
     extra = h("div", { class: "row" },
       h("input", { type: "file", id: fileId, class: "visually-hidden", accept: kind === "gif" ? "image/gif" : "image/*",
         onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void pickFile(ctx, i, kind, f); } }),
-      h("label", { for: fileId, class: "button secondary" }, w.name ? "Cambiar archivo" : "Elegir archivo"),
+      h("label", { for: fileId, class: "button secondary" }, w.name && !lost ? "Cambiar archivo" : "Elegir archivo"),
+      lost && h("span", { class: "hint warn" }, "Volvé a elegir el archivo (no está en el deck ni en esta página)."),
       h("span", { class: "hint" }, `${r.w} × ${r.h} px${kind === "gif" ? " · hasta 1 MB" : ""}`));
   } else if (w.type === "metrics") {
     const ws = w;

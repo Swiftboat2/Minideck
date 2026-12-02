@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Client, Cmd, crc32, decodeResponse, DeviceError, encodeFrame, FRAME, Status, type Transport } from "./protocol";
+import { Client, Cmd, commitTimeoutMs, crc32, decodeResponse, DeviceError, encodeFrame, FRAME, Status, type Transport } from "./protocol";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -160,5 +160,12 @@ describe("medios", () => {
     expect(dev.sent.map((f) => f[0])).toEqual([Cmd.LIST_MEDIA, Cmd.DELETE_MEDIA]);
     expect(Cmd.LIST_MEDIA).toBe(0x0e);
     expect(Cmd.DELETE_MEDIA).toBe(0x0f);
+  });
+});
+
+describe("commitTimeoutMs", () => {
+  it("10 s para la config y crece con el tamaño de los medios (~30 ms por KB)", () => {
+    expect(commitTimeoutMs(3000)).toBe(10000);
+    expect(commitTimeoutMs(1048576)).toBe(10000 + 1024 * 30);
   });
 });

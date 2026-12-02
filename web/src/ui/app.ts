@@ -365,7 +365,7 @@ export function render() {
     h("div", { class: "col-left" }, profilesPanel(), settingsPanel()),
     h("div", { class: "col-center" }, h("div", { id: "deck" }, deckPreview()), screenPanel({
       cfg: () => state.cfg, changed: () => changed(), pending: state.pendingMedia,
-      deviceMedia: () => state.deviceMedia, profileName: () => profile()?.name ?? "",
+      deviceMedia: () => state.deviceMedia, profileName: () => profile()?.name ?? "", busy: () => state.busy,
     }), backupPanel(), devicePanel(), fwPanel),
     h("div", { class: "col-right" }, editorPanel())));
   replace(app, ...nodes);

@@ -56,6 +56,34 @@ export function defaultScreen(): ScreenConfig {
   return { template: "mitades", bg: "#000000", fg: "#ffffff", slots: [{ type: "keys" }, { type: "metrics", items: ["cpu", "gpu", "ram"] }] };
 }
 
+/** Completa colores que falten (el firmware usa los mismos valores por defecto). */
+export function normalizeScreen(s: ScreenConfig): ScreenConfig {
+  s.bg ??= "#000000";
+  s.fg ??= "#ffffff";
+  return s;
+}
+
+const defaultWidget = (r: Rect, others: Widget[]): Widget =>
+  r.h >= KEYS_MIN_HEIGHT && !others.some((w) => w.type === "keys") ? { type: "keys" } : { type: "metrics", items: ["cpu", "gpu", "ram"] };
+
+/**
+ * Cambia de plantilla conservando lo que sigue entrando igual. Una foto/GIF preparada para otro tamaño
+ * se vería recortada, así que ese hueco vuelve a un contenido por defecto (sin repetir la grilla de teclas).
+ */
+export function setTemplate(s: ScreenConfig, t: TemplateName) {
+  const old = TEMPLATES[s.template] ?? [], rects = TEMPLATES[t];
+  const next: Widget[] = [];
+  rects.forEach((r, i) => {
+    const w = s.slots[i];
+    const sameSize = old[i]?.w === r.w && old[i]?.h === r.h;
+    const keep = w && widgetsFor(r).includes(w.type) && ((w.type !== "image" && w.type !== "gif") || sameSize) &&
+      !(w.type === "keys" && next.some((x) => x.type === "keys"));
+    next.push(keep ? w : defaultWidget(r, next));
+  });
+  s.slots = next;
+  s.template = t;
+}
+
 /** Tipos que entran en un hueco de ese tamaño. */
 export function widgetsFor(r: Rect): Widget["type"][] {
   return r.h >= KEYS_MIN_HEIGHT ? ["image", "gif", "metrics", "keys"] : ["image", "gif", "metrics"];
@@ -161,7 +189,7 @@ export function validateConfig(c: unknown): string[] {
     if (!e) { errs.push(`${pw}: falta el encoder`); return; }
     (["cw", "ccw", "press", "long_press"] as const).forEach((k) => checkAction(e[k], `${pw}, encoder (${k})`, ps.length, errs));
   });
-  if (x.screen !== undefined) checkScreen(x.screen, errs);
+  if (x.screen != null) checkScreen(x.screen, errs);  // null = ausente, como en el firmware
   return errs;
 }
 

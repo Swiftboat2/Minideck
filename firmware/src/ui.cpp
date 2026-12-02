@@ -56,9 +56,11 @@ struct SlotMedia {
   int w = 0, h = 0;
   bool isGif = false, ok = false;
   AnimatedGIF* gif = nullptr;
+  bool animated = false;        // GIF de un solo cuadro: se dibuja una vez y no se re-decodifica
   uint32_t nextFrameMs = 0;
 };
 SlotMedia media[2];
+std::string loadedKey[2];  // "tipo:nombre" cargado en cada hueco, para no releer lo que no cambió
 
 uint16_t rgb565(uint32_t rgb) {
   return uint16_t(((rgb >> 8) & 0xF800) | ((rgb >> 5) & 0x07E0) | ((rgb >> 3) & 0x001F));
@@ -99,7 +101,8 @@ void loadMedia(int slot, const Widget& wd, uint32_t now) {
     if (m.fileLen < 4) return;
     m.w = m.file[0] | m.file[1] << 8;
     m.h = m.file[2] | m.file[3] << 8;
-    if (m.w <= 0 || m.h <= 0 || m.fileLen != 4 + size_t(m.w) * m.h * 2) return;
+    // tope al tamaño de la pantalla: además evita que w*h*2 desborde con una cabecera inventada
+    if (m.w <= 0 || m.h <= 0 || m.w > W || m.h > H || m.fileLen != 4 + size_t(m.w) * m.h * 2) { freeMedia(m); return; }
     m.pixels = reinterpret_cast<uint16_t*>(m.file + 4);  // ya está en el formato de la pantalla
     m.ok = true;
     return;
@@ -107,15 +110,18 @@ void loadMedia(int slot, const Widget& wd, uint32_t now) {
   m.isGif = true;
   m.gif = new AnimatedGIF();
   m.gif->begin(GIF_PALETTE_RGB565_BE);
-  if (!m.gif->open(m.file, int(m.fileLen), gifDraw)) return;
+  if (!m.gif->open(m.file, int(m.fileLen), gifDraw)) { freeMedia(m); return; }
   m.w = m.gif->getCanvasWidth();
   m.h = m.gif->getCanvasHeight();
-  if (m.w <= 0 || m.h <= 0 || m.w > W || m.h > H) return;
+  if (m.w <= 0 || m.h <= 0 || m.w > W || m.h > H) { freeMedia(m); return; }
   m.pixels = static_cast<uint16_t*>(heap_caps_calloc(size_t(m.w) * m.h, 2, MALLOC_CAP_SPIRAM));
-  if (!m.pixels) return;
+  if (!m.pixels) { freeMedia(m); return; }
   m.ownPixels = true;
   int delayMs = 0;
-  if (m.gif->playFrame(false, &delayMs, &m) <= 0) m.gif->reset();
+  const int rc = m.gif->playFrame(false, &delayMs, &m);
+  if (rc < 0) { freeMedia(m); return; }  // dañado: se muestra el aviso en vez de un cuadro negro
+  m.animated = rc > 0;                   // 0 = ese era el último (y único) cuadro
+  if (!m.animated) m.gif->reset();
   m.nextFrameMs = now + uint32_t(delayMs > 20 ? delayMs : 20);
   m.ok = true;
 }
@@ -304,12 +310,22 @@ void render(uint32_t now) {
   else lcd.pushImage(0, 0, W, H, px);  // el DMA desde PSRAM no es confiable en el S3
 }
 
+// Solo relee los huecos cuyo archivo cambió: subir un icono o un medio nuevo no debe releer (ni reiniciar)
+// los GIF que ya se están mostrando.
 void reloadScreen(uint32_t now) {
-  for (int i = 0; i < 2; ++i) freeMedia(media[i]);
-  if (!cfg) return;
-  fgColor = rgb565(cfg->screen.fg);
-  bgColor = rgb565(cfg->screen.bg);
-  for (size_t i = 0; i < cfg->screen.slots.size() && i < 2; ++i) loadMedia(int(i), cfg->screen.slots[i], now);
+  if (cfg) {
+    fgColor = rgb565(cfg->screen.fg);
+    bgColor = rgb565(cfg->screen.bg);
+  }
+  for (int i = 0; i < 2; ++i) {
+    const Widget* wd = cfg && size_t(i) < cfg->screen.slots.size() ? &cfg->screen.slots[i] : nullptr;
+    const bool isMedia = wd && (wd->type == WidgetType::Image || wd->type == WidgetType::Gif);
+    const std::string key = isMedia ? std::string(wd->type == WidgetType::Gif ? "gif:" : "img:") + wd->name : "";
+    if (key == loadedKey[i] && (key.empty() || media[i].ok)) continue;
+    freeMedia(media[i]);
+    loadedKey[i] = key;
+    if (isMedia) loadMedia(i, *wd, now);
+  }
 }
 
 }  // namespace
@@ -392,9 +408,11 @@ void uiTick(uint32_t now) {
   if (metrics && metrics->receivedMs != lastMetricsMs) { lastMetricsMs = metrics->receivedMs; dirty = true; }
 
   for (auto& m : media) {
-    if (!m.ok || !m.isGif || int32_t(m.nextFrameMs - now) > 0) continue;
+    if (!m.ok || !m.animated || int32_t(m.nextFrameMs - now) > 0) continue;
     int delayMs = 0;
-    if (m.gif->playFrame(false, &delayMs, &m) <= 0) m.gif->reset();  // terminó: vuelve a empezar
+    const int rc = m.gif->playFrame(false, &delayMs, &m);
+    if (rc < 0) { m.ok = false; dirty = true; continue; }  // se dañó a mitad: aviso, sin reintentar
+    if (rc == 0) m.gif->reset();  // terminó: vuelve a empezar
     m.nextFrameMs = now + uint32_t(delayMs > 20 ? delayMs : 20);
     dirty = true;
   }

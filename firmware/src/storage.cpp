@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <LittleFS.h>
 #include <esp_heap_caps.h>
+#include <esp_task_wdt.h>
 
 #include "devlog.h"
 
@@ -49,7 +50,15 @@ bool atomicWrite(const char* path, const uint8_t* data, size_t len) {
   std::string tmp = std::string(path) + ".tmp";
   File f = LittleFS.open(tmp.c_str(), "w");
   if (!f) return false;
-  const size_t written = f.write(data, len);
+  // En tramos de 32 KB alimentando el watchdog: un GIF de 1 MB tarda varios segundos en grabarse.
+  size_t written = 0;
+  while (written < len) {
+    const size_t chunk = len - written < 32768 ? len - written : 32768;
+    const size_t n = f.write(data + written, chunk);
+    written += n;
+    esp_task_wdt_reset();
+    if (n != chunk) break;
+  }
   f.close();
   if (written != len) {
     LittleFS.remove(tmp.c_str());
