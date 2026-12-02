@@ -27,6 +27,64 @@ export interface DeckConfig {
   sleep_min: number;
   steps_per_detent: number;
   profiles: Profile[];
+  /** Opcional: sin él vale defaultScreen() (configs anteriores). */
+  screen?: ScreenConfig;
+}
+
+// ---------- pantalla (mismo modelo que el firmware) ----------
+export type TemplateName = "una" | "mitades" | "franja";
+export type MetricName = "cpu" | "gpu" | "ram" | "vol";
+export type Widget =
+  | { type: "image"; name: string }
+  | { type: "gif"; name: string }
+  | { type: "metrics"; items: MetricName[] }
+  | { type: "keys" };
+export interface ScreenConfig { template: TemplateName; bg: string; fg: string; slots: Widget[] }
+export interface Rect { x: number; y: number; w: number; h: number }
+
+export const SCREEN_W = 320, SCREEN_H = 172;
+export const TEMPLATES: Record<TemplateName, Rect[]> = {
+  una: [{ x: 0, y: 0, w: 320, h: 172 }],
+  mitades: [{ x: 0, y: 0, w: 160, h: 172 }, { x: 160, y: 0, w: 160, h: 172 }],
+  franja: [{ x: 0, y: 0, w: 320, h: 128 }, { x: 0, y: 128, w: 320, h: 44 }],
+};
+export const METRICS: MetricName[] = ["cpu", "gpu", "ram", "vol"];
+export const KEYS_MIN_HEIGHT = 150;
+export const MEDIA_NAME_RE = /^[a-z0-9_-]{1,32}\.(img|gif)$/;
+
+export function defaultScreen(): ScreenConfig {
+  return { template: "mitades", bg: "#000000", fg: "#ffffff", slots: [{ type: "keys" }, { type: "metrics", items: ["cpu", "gpu", "ram"] }] };
+}
+
+/** Tipos que entran en un hueco de ese tamaño. */
+export function widgetsFor(r: Rect): Widget["type"][] {
+  return r.h >= KEYS_MIN_HEIGHT ? ["image", "gif", "metrics", "keys"] : ["image", "gif", "metrics"];
+}
+
+function checkScreen(s: unknown, errs: string[]) {
+  const x = s as Partial<ScreenConfig> | null;
+  if (!x || typeof x !== "object") { errs.push("Pantalla: formato inválido"); return; }
+  const rects = TEMPLATES[x.template as TemplateName];
+  if (!rects) { errs.push("Pantalla: plantilla desconocida"); return; }
+  for (const k of ["bg", "fg"] as const)
+    if (x[k] !== undefined && !(typeof x[k] === "string" && /^#[0-9a-fA-F]{6}$/.test(x[k] as string))) errs.push("Pantalla: color inválido (#rrggbb)");
+  if (!Array.isArray(x.slots) || x.slots.length !== rects.length) { errs.push("Pantalla: la cantidad de huecos no coincide con la plantilla"); return; }
+  x.slots.forEach((w, i) => {
+    const where = `Pantalla, hueco ${i + 1}`;
+    const t = (w as { type?: unknown })?.type;
+    if (!widgetsFor(rects[i]).includes(t as Widget["type"])) {
+      errs.push(t === "keys" ? `${where}: las teclas no entran en ese hueco` : `${where}: contenido desconocido`);
+      return;
+    }
+    if (t === "image" || t === "gif") {
+      const name = (w as { name?: unknown }).name;
+      if (typeof name !== "string" || !MEDIA_NAME_RE.test(name) || !name.endsWith(t === "gif" ? ".gif" : ".img")) errs.push(`${where}: falta elegir el archivo`);
+    }
+    if (t === "metrics") {
+      const items = (w as { items?: unknown }).items;
+      if (!Array.isArray(items) || items.length === 0 || !items.every((m) => METRICS.includes(m))) errs.push(`${where}: elegí al menos una métrica`);
+    }
+  });
 }
 
 export const MAX_PROFILES = 8;
@@ -103,6 +161,7 @@ export function validateConfig(c: unknown): string[] {
     if (!e) { errs.push(`${pw}: falta el encoder`); return; }
     (["cw", "ccw", "press", "long_press"] as const).forEach((k) => checkAction(e[k], `${pw}, encoder (${k})`, ps.length, errs));
   });
+  if (x.screen !== undefined) checkScreen(x.screen, errs);
   return errs;
 }
 
@@ -167,5 +226,5 @@ export function defaultConfig(): DeckConfig {
     slot("Mute", "mute", media(CC.MUTE)),
     slot("Vol+", "vol-up", media(CC.VOL_UP)),
     slot("Navegador", "browser", { type: "launch", path: "msedge" }));
-  return { version: 1, layout: "es-la", brightness: 80, sleep_min: 10, steps_per_detent: 4, profiles: [g, m, emptyProfile("Libre")] };
+  return { version: 1, layout: "es-la", brightness: 80, sleep_min: 10, steps_per_detent: 4, profiles: [g, m, emptyProfile("Libre")], screen: defaultScreen() };
 }

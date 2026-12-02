@@ -2,11 +2,14 @@
 // Trama:     [cmd, seq, len(<=60), payload...]                       (63 bytes)
 // Respuesta: [cmd|0x80, seq, len, status, more, datos(<=58)...]       (63 bytes)
 
+export const MAX_MEDIA = 1048576;
+const MEDIA_NAME = /^[a-z0-9_-]{1,32}\.(img|gif)$/;
 export const FRAME = 63, MAX_PAYLOAD = 60, MAX_RESP = 58, ICON_BYTES = 4608, MAX_CONFIG = 32768;
 
 export enum Cmd {
   HELLO = 1, GET_CONFIG, BEGIN_UPLOAD, DATA, COMMIT, LIST_ICONS, DELETE_ICON, SET_PROFILE, GET_LOG, REBOOT,
   ENTER_BOOTLOADER, FACTORY_RESET,
+  LIST_MEDIA = 0x0e, DELETE_MEDIA, // 0x0d quedó reservado
 }
 export enum Status { OK, ERR_CRC, ERR_INVALID, ERR_NOSPACE, ERR_STATE, ERR_UNKNOWN_CMD, ERR_TOO_LARGE }
 
@@ -167,6 +170,19 @@ export class Client {
     if (rgb565.length !== ICON_BYTES) throw new DeviceError(`El icono debe tener ${ICON_BYTES} bytes`);
     await this.upload(1, name, rgb565, onProgress);
   }
+
+  async putMedia(name: string, data: Uint8Array, onProgress?: (f: number) => void) {
+    if (!MEDIA_NAME.test(name)) throw new DeviceError(`Nombre de archivo inválido: "${name}"`);
+    if (data.length === 0 || data.length > MAX_MEDIA) throw new DeviceError(`El archivo ocupa ${data.length} bytes (máximo ${MAX_MEDIA}).`);
+    await this.upload(2, name, data, onProgress);
+  }
+
+  async listMedia() {
+    const s = dec.decode(await this.request(Cmd.LIST_MEDIA));
+    return s ? s.split("\n") : [];
+  }
+
+  async deleteMedia(name: string) { await this.request(Cmd.DELETE_MEDIA, enc.encode(name)); }
 
   async deleteIcon(name: string) { await this.request(Cmd.DELETE_ICON, enc.encode(name)); }
   async setProfile(i: number) { await this.request(Cmd.SET_PROFILE, new Uint8Array([i])); }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultConfig, parseImported, validateConfig, type DeckConfig } from "./config";
+import { defaultConfig, defaultScreen, parseImported, TEMPLATES, validateConfig, type DeckConfig } from "./config";
 
 const clone = (c: DeckConfig): DeckConfig => JSON.parse(JSON.stringify(c));
 
@@ -80,4 +80,35 @@ describe("validateConfig no explota con basura", () => {
     expect(() => validateConfig(c)).not.toThrow();
     expect(validateConfig(c).length).toBeGreaterThan(0);
   });
+});
+
+describe("pantalla", () => {
+  const withScreen = (screen: unknown) => ({ ...defaultConfig(), screen }) as DeckConfig;
+  it("sin bloque screen es válida (configs anteriores)", () => {
+    const c = defaultConfig() as DeckConfig & { screen?: unknown };
+    delete c.screen;
+    expect(validateConfig(c)).toEqual([]);
+  });
+  it("la de fábrica muestra teclas + métricas en mitades", () => {
+    expect(defaultScreen()).toEqual({
+      template: "mitades", bg: "#000000", fg: "#ffffff",
+      slots: [{ type: "keys" }, { type: "metrics", items: ["cpu", "gpu", "ram"] }],
+    });
+    expect(TEMPLATES.franja).toEqual([{ x: 0, y: 0, w: 320, h: 128 }, { x: 0, y: 128, w: 320, h: 44 }]);
+  });
+  it("acepta un GIF a pantalla completa", () => {
+    expect(validateConfig(withScreen({ template: "una", bg: "#102030", fg: "#ffffff", slots: [{ type: "gif", name: "gato.gif" }] }))).toEqual([]);
+  });
+  const bad: [string, unknown][] = [
+    ["plantilla desconocida", { template: "tres", slots: [{ type: "keys" }] }],
+    ["huecos de más", { template: "una", slots: [{ type: "keys" }, { type: "keys" }] }],
+    ["teclas en la franja", { template: "franja", slots: [{ type: "gif", name: "a.gif" }, { type: "keys" }] }],
+    ["métricas vacías", { template: "una", slots: [{ type: "metrics", items: [] }] }],
+    ["métrica desconocida", { template: "una", slots: [{ type: "metrics", items: ["disco"] }] }],
+    ["nombre inválido", { template: "una", slots: [{ type: "image", name: "Foto.PNG" }] }],
+    ["gif con extensión .img", { template: "una", slots: [{ type: "gif", name: "a.img" }] }],
+    ["color inválido", { template: "una", bg: "rojo", slots: [{ type: "keys" }] }],
+    ["tipo desconocido", { template: "una", slots: [{ type: "clock" }] }],
+  ];
+  for (const [name, screen] of bad) it(`rechaza ${name}`, () => expect(validateConfig(withScreen(screen)).length).toBeGreaterThan(0));
 });

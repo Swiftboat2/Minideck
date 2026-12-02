@@ -135,3 +135,30 @@ describe("Client", () => {
     await expect(new Client(d, 50).hello()).rejects.toThrow(/tiempo/i);
   });
 });
+
+describe("medios", () => {
+  it("putMedia sube con el destino 2 y el nombre", async () => {
+    const dev = new FakeDevice();
+    const c = new Client(dev);
+    const data = new Uint8Array(150).map((_, i) => i);
+    await c.putMedia("gato.gif", data);
+    const begin = dev.sent.find((f) => f[0] === Cmd.BEGIN_UPLOAD)!;
+    expect(begin[3]).toBe(2);
+    expect(dec.decode(begin.slice(8, 3 + begin[2]))).toBe("gato.gif");
+    expect(dev.received).toEqual(data);
+  });
+  it("putMedia rechaza nombres inválidos y archivos de más de 1 MB", async () => {
+    const c = new Client(new FakeDevice());
+    await expect(c.putMedia("Gato.GIF", new Uint8Array(10))).rejects.toThrow();
+    await expect(c.putMedia("a.gif", new Uint8Array(1048577))).rejects.toThrow();
+  });
+  it("listMedia y deleteMedia usan sus comandos", async () => {
+    const dev = new FakeDevice();
+    const c = new Client(dev);
+    expect(await c.listMedia()).toEqual([]);
+    await c.deleteMedia("gato.gif");
+    expect(dev.sent.map((f) => f[0])).toEqual([Cmd.LIST_MEDIA, Cmd.DELETE_MEDIA]);
+    expect(Cmd.LIST_MEDIA).toBe(0x0e);
+    expect(Cmd.DELETE_MEDIA).toBe(0x0f);
+  });
+});
