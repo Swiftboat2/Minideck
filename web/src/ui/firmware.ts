@@ -60,9 +60,19 @@ export function firmwarePanel(opts: { connected: () => boolean; firmware: () => 
 
   const step1 = h("button", { class: "secondary", type: "button", onclick: async () => {
     try {
-      await opts.enterBootloader();
-      status.textContent = "Listo: el deck se reinició en modo carga. Ahora tocá el paso 2.";
-    } catch (e) { status.textContent = `No se pudo: ${(e as Error).message}`; }
+      if (opts.connected()) await opts.enterBootloader();
+      else {
+        // Sin la conexión de arriba: abrir el puerto serie del deck a 1200 baudios lo reinicia en modo carga.
+        status.textContent = "Elegí el puerto del Minideck en la ventana que se abre.";
+        const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] });
+        await port.open({ baudRate: 1200 }).catch(() => {});
+        await port.close().catch(() => {});
+      }
+      status.textContent = 'Listo: el deck se reinició en modo carga. Ahora tocá el paso 2 y elegí "USB JTAG/serial debug unit".';
+    } catch (e) {
+      if ((e as Error).name === "NotFoundError") { status.textContent = ""; return; }
+      status.textContent = `No se pudo: ${(e as Error).message}`;
+    }
   } }, "1 · Reiniciar el deck en modo carga");
 
   const step2 = h("button", { class: "primary", type: "button", onclick: async () => {
@@ -86,7 +96,11 @@ export function firmwarePanel(opts: { connected: () => boolean; firmware: () => 
       await flash(port, parts, log, (f) => { bar.value = f; });
       status.textContent = "¡Firmware actualizado! Si el deck no arranca solo en unos segundos, desenchufalo y volvé a enchufarlo. Después conectalo arriba.";
     } catch (e) {
-      status.textContent = `Error: ${(e as Error).message}`;
+      const msg = (e as Error).message ?? String(e);
+      if ((e as Error).name === "NotFoundError") { status.textContent = ""; return; }
+      status.textContent = /connect/i.test(msg)
+        ? 'No respondió el modo carga. Tocá primero el paso 1 y después, en el paso 2, elegí "USB JTAG/serial debug unit" (no el otro puerto del deck). Si sigue sin andar, desenchufá el deck y enchufalo con BOOT apretado.'
+        : `Error: ${msg}`;
     }
   } }, "2 · Elegir el puerto y actualizar");
 
@@ -99,8 +113,8 @@ export function firmwarePanel(opts: { connected: () => boolean; firmware: () => 
     h("h2", {}, "Firmware"),
     available,
     h("ol", { class: "steps-list" },
-      h("li", {}, "Con el deck conectado arriba, tocá el paso 1. Si no responde, desenchufalo y enchufalo de nuevo manteniendo BOOT apretado con un clip (agujero trasero)."),
-      h("li", {}, "En el paso 2 elegí el puerto que aparece (USB JTAG/serial). Solo se escribe el programa: tu configuración y tus iconos se conservan.")),
+      h("li", {}, "Tocá el paso 1 (si el deck no está conectado arriba, te pide elegir su puerto). Si no responde, desenchufalo y enchufalo de nuevo manteniendo BOOT apretado con un clip (agujero trasero)."),
+      h("li", {}, 'En el paso 2 elegí "USB JTAG/serial debug unit". Solo se escribe el programa: tu configuración, iconos, fotos y GIF se conservan.')),
     h("div", { class: "row" }, step1, step2),
     bar, status, logBox);
 }
