@@ -99,6 +99,20 @@ function slotEditor(ctx: ScreenCtx, i: number): HTMLElement {
       h("input", { type: "file", id: fileId, class: "visually-hidden", accept: kind === "gif" ? "image/gif" : "image/*",
         onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void pickFile(ctx, i, kind, f); } }),
       h("label", { for: fileId, class: "button secondary" }, w.name && !lost ? "Cambiar archivo" : "Elegir archivo"),
+      (() => {  // archivos que ya están en el deck: se pueden reusar sin volver a subirlos
+        const ext = kind === "gif" ? ".gif" : ".img";
+        const onDeck = [...ctx.deviceMedia()].filter((n) => n.endsWith(ext)).sort();
+        if (!onDeck.length) return null;
+        const selId = `${id}-ondeck`;
+        return h("span", { class: "inline" },
+          h("label", { for: selId, class: "visually-hidden" }, "Usar uno guardado en el deck"),
+          h("select", { id: selId, onchange: (e: Event) => {
+            const v = (e.target as HTMLSelectElement).value;
+            if (v) { s.slots[i] = { type: kind, name: v }; ctx.changed(); }
+          } },
+            h("option", { value: "" }, "o usar uno del deck…"),
+            onDeck.map((n) => h("option", { value: n, selected: n === w.name }, n))));
+      })(),
       lost && h("span", { class: "hint warn" }, "Volvé a elegir el archivo (no está en el deck ni en esta página)."),
       h("span", { class: "hint" }, `${r.w} × ${r.h} px${kind === "gif" ? " · hasta 1 MB" : ""}`));
   } else if (w.type === "metrics") {
