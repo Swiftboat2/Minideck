@@ -13,6 +13,9 @@ static USBHIDMouse mouse;
 static USBHIDVendor vendor(kVendorFrame, false);
 
 void UsbHid::begin() {
+#ifdef MINIDECK_DIAG
+  return;  // en diagnóstico el USB queda como puerto de programación
+#endif
   USB.productName("Minideck");
   USB.manufacturerName("DIY");
   kb.begin();

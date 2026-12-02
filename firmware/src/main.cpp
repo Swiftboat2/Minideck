@@ -93,17 +93,36 @@ static ActionEngine engine(usb, onUi);
 static DeviceBackend backend(usb, config, engine, [] { uiSetConfig(&config); });
 static ProtocolHandler protocol(backend);
 
+// La config (vectores de perfiles con strings) es pesada: 16 KB de pila para loopTask (default 8 KB).
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
+// Diagnóstico (env diag): USB de programación activo y un paso por línea, para ver dónde se cae.
+#ifdef MINIDECK_DIAG
+#define DIAG_STEP(msg) do { Serial.println("[diag] " msg); Serial.flush(); delay(50); } while (0)
+#else
+#define DIAG_STEP(msg) do { } while (0)
+#endif
+
 void setup() {
   Serial.begin(115200);
+#ifdef MINIDECK_DIAG
+  delay(4000);  // tiempo para abrir el monitor
+#endif
+  DIAG_STEP("usb");
   usb.begin();
+  DIAG_STEP("storage");
   storageBegin();
+  DIAG_STEP("config");
   config = loadConfigOrDefault();
+  DIAG_STEP("input");
   inputBegin();
   inputSetStepsPerDetent(config.stepsPerDetent);
   engine.setConfig(&config);
   engine.setActiveProfile(loadActiveProfile());
   profileDirty = false;
+  DIAG_STEP("ui");
   uiBegin(&engine, &metrics);
+  DIAG_STEP("ui ok");
   uiSetConfig(&config);
   inputQueue = xQueueCreate(64, sizeof(TimedInput));
   xTaskCreatePinnedToCore(inputTask, "input", 4096, nullptr, 5, nullptr, 0);

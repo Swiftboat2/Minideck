@@ -56,4 +56,4 @@ class LGFX : public lgfx::LGFX_Device {
 };
 
 // Rotación para que la pantalla quede derecha con el USB-C a la izquierda. Si se ve al revés, usar 3.
-constexpr uint8_t kDisplayRotation = 1;
+constexpr uint8_t kDisplayRotation = 3;  // probado en el prototipo: con 1 quedaba al revés

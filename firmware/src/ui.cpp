@@ -8,6 +8,7 @@
 #include "storage.h"
 
 namespace {
+bool canvasInternal = false;  // lienzo en RAM interna → se puede mandar por DMA
 
 constexpr int W = 320, H = 172;
 constexpr int CELL = 56, ICON = 48, GRID_X = 2, GRID_Y = 2;
@@ -142,7 +143,9 @@ void render(uint32_t now) {
     if (engine->menuOpen()) drawMenu();
     else drawPanel(p, now);
   }
-  lcd.pushImageDMA(0, 0, W, H, static_cast<const lgfx::swap565_t*>(canvas.getBuffer()));
+  const auto* px = static_cast<const lgfx::swap565_t*>(canvas.getBuffer());
+  if (canvasInternal) lcd.pushImageDMA(0, 0, W, H, px);
+  else lcd.pushImage(0, 0, W, H, px);  // el DMA desde PSRAM sale corrupto en el S3
 }
 
 }  // namespace
@@ -155,8 +158,13 @@ void uiBegin(const ActionEngine* e, const Metrics* m) {
   lcd.setBrightness(200);
   lcd.initDMA();
   canvas.setColorDepth(16);
-  canvas.setPsram(true);
-  canvas.createSprite(W, H);
+  // Lienzo en RAM interna: el DMA del SPI no lee bien desde PSRAM (la imagen salía rota).
+  canvas.setPsram(false);
+  canvasInternal = canvas.createSprite(W, H) != nullptr;
+  if (!canvasInternal) {
+    canvas.setPsram(true);
+    canvas.createSprite(W, H);
+  }
   iconBuf = static_cast<uint8_t*>(heap_caps_malloc(9 * kIconBytes, MALLOC_CAP_SPIRAM));
   lastInput = millis();
 }
