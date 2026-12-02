@@ -1,5 +1,7 @@
 # Minideck — Pantalla personalizable
 
+> **Cambio (2026-12-02, pedido del usuario):** se cancelan la hora y la fecha. No hay widgets `clock`, `date` ni `clockdate`, ni comando `SET_TIME`, ni campo `t` en el agente. Los huecos admiten `image`, `gif`, `metrics` y `keys`. Donde este documento diga lo contrario, manda esta nota.
+
 Aprobado por el usuario el 2026-12-02. Extiende `2026-12-01-minideck-design.md`.
 
 ## Intención

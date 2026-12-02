@@ -1,5 +1,7 @@
 # Pantalla personalizable — Plan de implementación
 
+> **Cambio (2026-12-02, pedido del usuario):** se cancelan la hora y la fecha. No hay widgets `clock`, `date` ni `clockdate`, ni comando `SET_TIME`, ni campo `t` en el agente. Los huecos admiten `image`, `gif`, `metrics` y `keys`. Donde este documento diga lo contrario, manda esta nota.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** que la pantalla muestre lo que el usuario arme en la web (plantilla + contenido por hueco), con hora, fecha, imagen, GIF, métricas o teclas.

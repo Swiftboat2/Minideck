@@ -104,6 +104,90 @@ void test_failed_parse_leaves_out_untouched() {
   TEST_ASSERT_EQUAL(3, d.profiles.size());
 }
 
+// ---- Pantalla ----
+static std::string withScreen(const std::string& screen) { return cfgWith(profile(keys(9)), ",\"screen\":" + screen); }
+static bool parseScreen(const std::string& screen, DeckConfig& d) { std::string e; return parse(withScreen(screen), d, e); }
+
+void test_screen_default_when_missing() {
+  DeckConfig d; std::string e;
+  TEST_ASSERT_TRUE(parse(cfgWith(profile(keys(9))), d, e));
+  TEST_ASSERT(d.screen.tmpl == ScreenTemplate::Mitades);
+  TEST_ASSERT_EQUAL(2, d.screen.slots.size());
+  TEST_ASSERT(d.screen.slots[0].type == WidgetType::Keys);
+  TEST_ASSERT(d.screen.slots[1].type == WidgetType::Metrics);
+  TEST_ASSERT_EQUAL_HEX8(METRIC_CPU | METRIC_GPU | METRIC_RAM, d.screen.slots[1].items);
+  TEST_ASSERT_EQUAL_HEX32(0x000000, d.screen.bg);
+  TEST_ASSERT_EQUAL_HEX32(0xFFFFFF, d.screen.fg);
+}
+
+void test_template_slots() {
+  auto una = templateSlots(ScreenTemplate::Una);
+  TEST_ASSERT_EQUAL(1, una.size());
+  TEST_ASSERT_EQUAL(320, una[0].w); TEST_ASSERT_EQUAL(172, una[0].h);
+  auto m = templateSlots(ScreenTemplate::Mitades);
+  TEST_ASSERT_EQUAL(2, m.size());
+  TEST_ASSERT_EQUAL(160, m[1].x); TEST_ASSERT_EQUAL(160, m[1].w); TEST_ASSERT_EQUAL(172, m[1].h);
+  auto f = templateSlots(ScreenTemplate::Franja);
+  TEST_ASSERT_EQUAL(2, f.size());
+  TEST_ASSERT_EQUAL(128, f[0].h); TEST_ASSERT_EQUAL(128, f[1].y); TEST_ASSERT_EQUAL(44, f[1].h);
+}
+
+void test_screen_roundtrip() {
+  const char* screens[] = {
+    "{\"template\":\"una\",\"bg\":\"#102030\",\"fg\":\"#ffcc00\",\"slots\":[{\"type\":\"gif\",\"name\":\"gato.gif\"}]}",
+    "{\"template\":\"mitades\",\"bg\":\"#000000\",\"fg\":\"#ffffff\",\"slots\":[{\"type\":\"gif\",\"name\":\"gato.gif\"},{\"type\":\"image\",\"name\":\"foto.img\"}]}",
+    "{\"template\":\"franja\",\"bg\":\"#000000\",\"fg\":\"#ffffff\",\"slots\":[{\"type\":\"image\",\"name\":\"fondo.img\"},{\"type\":\"metrics\",\"items\":[\"cpu\",\"vol\"]}]}",
+    "{\"template\":\"mitades\",\"bg\":\"#000000\",\"fg\":\"#ffffff\",\"slots\":[{\"type\":\"keys\"},{\"type\":\"metrics\",\"items\":[\"cpu\",\"gpu\",\"ram\",\"vol\"]}]}",
+  };
+  for (const char* sc : screens) {
+    DeckConfig a, b; std::string e;
+    TEST_ASSERT_TRUE_MESSAGE(parse(withScreen(sc), a, e), e.c_str());
+    const std::string j = serializeConfig(a);
+    TEST_ASSERT_TRUE_MESSAGE(parse(j, b, e), e.c_str());
+    TEST_ASSERT_EQUAL_STRING(j.c_str(), serializeConfig(b).c_str());
+  }
+  DeckConfig d;
+  TEST_ASSERT_TRUE(parseScreen(screens[0], d));
+  TEST_ASSERT(d.screen.tmpl == ScreenTemplate::Una);
+  TEST_ASSERT_EQUAL_HEX32(0x102030, d.screen.bg);
+  TEST_ASSERT_EQUAL_HEX32(0xFFCC00, d.screen.fg);
+  TEST_ASSERT(d.screen.slots[0].type == WidgetType::Gif);
+  TEST_ASSERT_TRUE(parseScreen(screens[2], d));
+  TEST_ASSERT_EQUAL_STRING("fondo.img", d.screen.slots[0].name.c_str());
+  TEST_ASSERT_EQUAL_HEX8(METRIC_CPU | METRIC_VOL, d.screen.slots[1].items);
+}
+
+void test_screen_rejects() {
+  const char* bad[] = {
+    "{\"template\":\"tres\",\"slots\":[{\"type\":\"gif\",\"name\":\"a.gif\"}]}",                                          // plantilla desconocida
+    "{\"template\":\"una\",\"slots\":[{\"type\":\"gif\",\"name\":\"a.gif\"},{\"type\":\"gif\",\"name\":\"b.gif\"}]}",                        // huecos de más
+    "{\"template\":\"mitades\",\"slots\":[{\"type\":\"gif\",\"name\":\"a.gif\"}]}",                                        // huecos de menos
+    "{\"template\":\"franja\",\"slots\":[{\"type\":\"gif\",\"name\":\"a.gif\"},{\"type\":\"keys\"}]}",                     // teclas en 44 px
+    "{\"template\":\"una\",\"slots\":[{\"type\":\"metrics\",\"items\":[]}]}",                             // sin métricas
+    "{\"template\":\"una\",\"slots\":[{\"type\":\"metrics\",\"items\":[\"cpu\",\"disco\"]}]}",            // métrica desconocida
+    "{\"template\":\"una\",\"slots\":[{\"type\":\"image\",\"name\":\"Foto.PNG\"}]}",                      // nombre inválido
+    "{\"template\":\"una\",\"slots\":[{\"type\":\"gif\"}]}",                                              // sin nombre
+    "{\"template\":\"una\",\"slots\":[{\"type\":\"gif\",\"name\":\"a.img\"}]}",                           // gif con extensión de imagen
+    "{\"template\":\"una\",\"bg\":\"rojo\",\"slots\":[{\"type\":\"gif\",\"name\":\"a.gif\"}]}",                            // color inválido
+    "{\"template\":\"una\",\"slots\":[{\"type\":\"image\",\"name\":\"a.gif\"}]}",                                 // imagen con extensión de gif
+    "{\"template\":\"una\",\"slots\":[{\"type\":\"clock\"}]}",                                            // tipo desconocido
+  };
+  for (const char* sc : bad) {
+    DeckConfig d;
+    TEST_ASSERT_FALSE_MESSAGE(parseScreen(sc, d), sc);
+  }
+}
+
+void test_valid_media_name() {
+  TEST_ASSERT_TRUE(validMediaName("gato.gif"));
+  TEST_ASSERT_TRUE(validMediaName("fondo_1-a.img"));
+  TEST_ASSERT_FALSE(validMediaName("gato"));
+  TEST_ASSERT_FALSE(validMediaName("Gato.gif"));
+  TEST_ASSERT_FALSE(validMediaName(".gif"));
+  TEST_ASSERT_FALSE(validMediaName("a.png"));
+  TEST_ASSERT_FALSE(validMediaName(std::string(33, 'a') + ".gif"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_defaults);
@@ -118,5 +202,10 @@ int main(int, char**) {
   RUN_TEST(test_rejects_broken_json);
   RUN_TEST(test_rejects_brightness_101);
   RUN_TEST(test_failed_parse_leaves_out_untouched);
+  RUN_TEST(test_screen_default_when_missing);
+  RUN_TEST(test_template_slots);
+  RUN_TEST(test_screen_roundtrip);
+  RUN_TEST(test_screen_rejects);
+  RUN_TEST(test_valid_media_name);
   return UNITY_END();
 }

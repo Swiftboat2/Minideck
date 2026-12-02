@@ -41,6 +41,29 @@ struct Profile {
   Action cw, ccw, press, longPress;
 };
 
+// Pantalla: una plantilla fija con 1 o 2 huecos, cada uno con un widget (ver spec de la pantalla).
+enum class ScreenTemplate { Una, Mitades, Franja };
+enum class WidgetType { Image, Gif, Metrics, Keys };
+constexpr uint8_t METRIC_CPU = 1, METRIC_GPU = 2, METRIC_RAM = 4, METRIC_VOL = 8;
+
+struct Widget {
+  WidgetType type = WidgetType::Image;
+  std::string name;      // image/gif: archivo en /media
+  uint8_t items = 0;     // metrics: bits METRIC_*
+};
+
+struct Rect { int16_t x, y, w, h; };
+
+struct ScreenConfig {
+  ScreenTemplate tmpl = ScreenTemplate::Mitades;
+  uint32_t bg = 0x000000, fg = 0xFFFFFF;  // 0xRRGGBB
+  std::vector<Widget> slots;
+};
+
+ScreenConfig defaultScreen();  // mitades: teclas + métricas (lo que se veía antes)
+std::vector<Rect> templateSlots(ScreenTemplate t);
+bool validMediaName(const std::string& n);  // [a-z0-9_-]{1,32}.(img|gif)
+
 struct DeckConfig {
   uint8_t version = 1;
   Layout layout = Layout::EsLa;
@@ -48,6 +71,7 @@ struct DeckConfig {
   uint16_t sleepMin = 10;
   uint8_t stepsPerDetent = 4;
   std::vector<Profile> profiles;
+  ScreenConfig screen = defaultScreen();
 };
 
 constexpr size_t kMaxProfiles = 8;

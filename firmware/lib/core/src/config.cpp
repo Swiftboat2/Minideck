@@ -1,6 +1,8 @@
 #include "config.h"
 
 #include <ArduinoJson.h>
+#include <stdio.h>
+#include <string.h>
 
 namespace {
 
@@ -154,6 +156,119 @@ bool badGoto(const Action& a, size_t nProfiles) {
   return a.type == ActionType::Profile && a.op == ProfileOp::Goto && a.index >= nProfiles;
 }
 
+const char* const kTemplateNames[] = {"una", "mitades", "franja"};
+const char* const kWidgetNames[] = {"image", "gif", "metrics", "keys"};
+const char* const kMetricNames[] = {"cpu", "gpu", "ram", "vol"};
+constexpr int kKeysMinHeight = 150;  // la grilla 3x3 necesita celdas de ~50 px
+
+bool readColor(JsonVariantConst v, uint32_t def, uint32_t& out, std::string& err) {
+  if (v.isNull()) { out = def; return true; }
+  const char* s = v | (const char*)nullptr;
+  if (!s || strlen(s) != 7 || s[0] != '#') { err = "color inválido (se espera #rrggbb)"; return false; }
+  uint32_t c = 0;
+  for (int i = 1; i < 7; ++i) {
+    const char ch = s[i];
+    int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+    if (d < 0) { err = "color inválido (se espera #rrggbb)"; return false; }
+    c = c << 4 | uint32_t(d);
+  }
+  out = c;
+  return true;
+}
+
+std::string colorString(uint32_t c) {
+  char buf[8];
+  snprintf(buf, sizeof(buf), "#%06x", unsigned(c & 0xFFFFFF));
+  return buf;
+}
+
+bool hasExt(const std::string& n, const char* ext) {
+  const size_t e = strlen(ext);
+  return n.size() > e && n.compare(n.size() - e, e, ext) == 0;
+}
+
+bool readWidget(JsonVariantConst w, const Rect& r, Widget& out, std::string& err) {
+  out = Widget{};
+  const char* t = w["type"] | (const char*)nullptr;
+  int type = -1;
+  for (int i = 0; t && i < 4; ++i)
+    if (strcmp(t, kWidgetNames[i]) == 0) type = i;
+  if (type < 0) { err = std::string("widget desconocido: ") + (t ? t : "(sin type)"); return false; }
+  out.type = WidgetType(type);
+  switch (out.type) {
+    case WidgetType::Image:
+    case WidgetType::Gif: {
+      out.name = w["name"] | "";
+      const char* ext = out.type == WidgetType::Gif ? ".gif" : ".img";
+      if (!validMediaName(out.name) || !hasExt(out.name, ext)) { err = "nombre de archivo inválido en la pantalla"; return false; }
+      break;
+    }
+    case WidgetType::Metrics: {
+      JsonArrayConst items = w["items"].as<JsonArrayConst>();
+      for (JsonVariantConst it : items) {
+        const char* n = it | (const char*)nullptr;
+        int bit = -1;
+        for (int i = 0; n && i < 4; ++i)
+          if (strcmp(n, kMetricNames[i]) == 0) bit = i;
+        if (bit < 0) { err = "métrica desconocida"; return false; }
+        out.items |= uint8_t(1u << bit);
+      }
+      if (!out.items) { err = "el widget de métricas necesita al menos una"; return false; }
+      break;
+    }
+    case WidgetType::Keys:
+      if (r.h < kKeysMinHeight) { err = "las teclas no entran en ese hueco"; return false; }
+      break;
+    default:
+      break;
+  }
+  return true;
+}
+
+bool readScreen(JsonVariantConst v, ScreenConfig& out, std::string& err) {
+  ScreenConfig s;
+  const char* t = v["template"] | (const char*)nullptr;
+  int tmpl = -1;
+  for (int i = 0; t && i < 3; ++i)
+    if (strcmp(t, kTemplateNames[i]) == 0) tmpl = i;
+  if (tmpl < 0) { err = "plantilla de pantalla desconocida"; return false; }
+  s.tmpl = ScreenTemplate(tmpl);
+  if (!readColor(v["bg"], 0x000000, s.bg, err) || !readColor(v["fg"], 0xFFFFFF, s.fg, err)) return false;
+  const std::vector<Rect> rects = templateSlots(s.tmpl);
+  JsonArrayConst slots = v["slots"].as<JsonArrayConst>();
+  if (slots.isNull() || slots.size() != rects.size()) { err = "la cantidad de huecos no coincide con la plantilla"; return false; }
+  size_t i = 0;
+  for (JsonVariantConst w : slots) {
+    Widget wd;
+    if (!readWidget(w, rects[i++], wd, err)) return false;
+    s.slots.push_back(std::move(wd));
+  }
+  out = std::move(s);
+  return true;
+}
+
+void writeScreen(JsonObject o, const ScreenConfig& s) {
+  o["template"] = kTemplateNames[int(s.tmpl)];
+  o["bg"] = colorString(s.bg);
+  o["fg"] = colorString(s.fg);
+  JsonArray slots = o["slots"].to<JsonArray>();
+  for (const auto& w : s.slots) {
+    JsonObject wo = slots.add<JsonObject>();
+    wo["type"] = kWidgetNames[int(w.type)];
+    switch (w.type) {
+      case WidgetType::Image:
+      case WidgetType::Gif: wo["name"] = w.name; break;
+      case WidgetType::Metrics: {
+        JsonArray items = wo["items"].to<JsonArray>();
+        for (int i = 0; i < 4; ++i)
+          if (w.items & (1u << i)) items.add(kMetricNames[i]);
+        break;
+      }
+      case WidgetType::Keys: break;
+    }
+  }
+}
+
 }  // namespace
 
 bool parseConfig(const char* json, size_t len, DeckConfig& out, std::string& err) {
@@ -207,6 +322,7 @@ bool parseConfig(const char* json, size_t len, DeckConfig& out, std::string& err
       return false;
     }
   }
+  if (!root["screen"].isNull() && !readScreen(root["screen"], c.screen, err)) return false;
   out = std::move(c);
   return true;
 }
@@ -235,7 +351,41 @@ std::string serializeConfig(const DeckConfig& cfg) {
     writeAction(enc["press"].to<JsonObject>(), p.press);
     writeAction(enc["long_press"].to<JsonObject>(), p.longPress);
   }
+  writeScreen(doc["screen"].to<JsonObject>(), cfg.screen);
   std::string out;
   serializeJson(doc, out);
   return out;
+}
+
+ScreenConfig defaultScreen() {
+  ScreenConfig s;
+  s.tmpl = ScreenTemplate::Mitades;
+  Widget keys;
+  keys.type = WidgetType::Keys;
+  Widget metrics;
+  metrics.type = WidgetType::Metrics;
+  metrics.items = METRIC_CPU | METRIC_GPU | METRIC_RAM;
+  s.slots = {keys, metrics};
+  return s;
+}
+
+std::vector<Rect> templateSlots(ScreenTemplate t) {
+  switch (t) {
+    case ScreenTemplate::Una: return {{0, 0, 320, 172}};
+    case ScreenTemplate::Mitades: return {{0, 0, 160, 172}, {160, 0, 160, 172}};
+    case ScreenTemplate::Franja: return {{0, 0, 320, 128}, {0, 128, 320, 44}};
+  }
+  return {};
+}
+
+bool validMediaName(const std::string& n) {
+  const size_t dot = n.size() >= 5 ? n.size() - 4 : 0;
+  if (dot == 0 || dot > 32) return false;
+  const std::string ext = n.substr(dot);
+  if (ext != ".img" && ext != ".gif") return false;
+  for (size_t i = 0; i < dot; ++i) {
+    const char ch = n[i];
+    if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')) return false;
+  }
+  return true;
 }
